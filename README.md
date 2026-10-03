@@ -1,2 +1,3 @@
 # email_agent
-A useful agent to extract the data you want from your emails.
+
+A handy tool to help users extract the information they need from their emails and process it into practical outputs. More details about the project and its outputs will be added later.
