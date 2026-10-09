@@ -1,0 +1,9 @@
+[project]
+name = "email-agent"
+version = "0.1.0"
+description = "A personal assistant for extracting useful information from email."
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uv]
+package = false
