@@ -42,3 +42,13 @@ SERVER_URL/events
 ```
 
 Nylas first calls `GET /events` with a challenge; the receiver echoes it to confirm the endpoint. After the webhook is created, copy its secret into `NYLAS_WEBHOOK_SECRET` in `.env` and restart the receiver. Each `POST /events` is checked against its `X-Nylas-Signature` before the raw JSON is saved under `requests/events/`. Those files are ignored by Git because they can contain email data.
+
+## Try an OpenAI API call
+
+Set `OPENAI_API_KEY` in `.env`, then run the standalone quickstart:
+
+```sh
+uv run --env-file .env python week2/openai_quickstart.py
+```
+
+It sends a short prompt to the OpenAI Responses API and prints the model's reply. API usage may incur charges.
