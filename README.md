@@ -52,3 +52,9 @@ uv run --env-file .env python week2/openai_quickstart.py
 ```
 
 It sends a short prompt to the OpenAI Responses API and prints the model's reply. API usage may incur charges.
+
+To classify a fictional email into Pydantic-validated fields, run:
+
+```sh
+uv run --env-file .env python week2/structured_output.py
+```
