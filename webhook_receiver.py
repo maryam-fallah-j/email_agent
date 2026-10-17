@@ -9,7 +9,8 @@ from uuid import uuid4
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, ConfigDict
+
+from email_models import NylasWebhookEvent
 
 app = FastAPI(
     title="Nylas Webhook Receiver",
@@ -17,16 +18,6 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
-
-
-class NylasWebhookEvent(BaseModel):
-    """Typed envelope for a Nylas webhook notification."""
-
-    model_config = ConfigDict(extra="allow")
-
-    id: str
-    type: str
-    data: dict[str, object]
 
 
 @app.get("/events", response_class=PlainTextResponse)
@@ -57,11 +48,6 @@ async def receive_webhook(request: Request):
     if not hmac.compare_digest(expected_signature, received_signature):
         raise HTTPException(status_code=401, detail="Invalid Nylas webhook signature.")
 
-    event_directory = Path(__file__).parent / "requests" / "events"
-    event_directory.mkdir(parents=True, exist_ok=True)
-    event_path = event_directory / f"{uuid4().hex}.json"
-    event_path.write_bytes(raw_body)
-
     try:
         event = NylasWebhookEvent.model_validate_json(raw_body)
     except ValueError as exc:
@@ -69,6 +55,11 @@ async def receive_webhook(request: Request):
             status_code=400,
             detail="Webhook body is not a valid Nylas event.",
         ) from exc
+
+    event_directory = Path(__file__).parent / "requests" / "events"
+    event_directory.mkdir(parents=True, exist_ok=True)
+    event_path = event_directory / f"{uuid4().hex}.json"
+    event_path.write_bytes(raw_body)
 
     return {"status": "received", "event_id": event.id, "event_type": event.type}
 

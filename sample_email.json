@@ -1,0 +1,13 @@
+{
+  "id": "sample-event-spam",
+  "type": "message.created",
+  "data": {
+    "object": {
+      "id": "sample-message-spam",
+      "grant_id": "sample-grant",
+      "from": [{"email": "learner@example.com", "name": "Fictional Sender"}],
+      "subject": "Claim your unexpected lottery prize",
+      "body": "You won a lottery you never entered. Send your bank password and pay a processing fee immediately to claim your prize."
+    }
+  }
+}

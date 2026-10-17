@@ -58,3 +58,46 @@ To classify a fictional email into Pydantic-validated fields, run:
 ```sh
 uv run --env-file .env python week2/structured_output.py
 ```
+
+## Parse and classify saved emails
+
+`email_models.py` validates the event and its nested email fields. The receiver
+now validates signed events before saving them. Restart the receiver to load
+this change; the existing tunnel and webhook URL can stay as they are.
+
+First, validate the fictional sample locally (no API call):
+
+```sh
+uv run --env-file .env python spam_workflow.py sample_email.json --validate-only
+```
+
+You can use the same command with a JSON path from `requests/events/`.
+Validation does not print the email's private contents.
+
+To classify one of your own test messages:
+
+```sh
+uv run --env-file .env python spam_workflow.py requests/events/<filename>.json
+```
+
+Replace `<filename>` with an actual saved filename. Only events of type
+`message.created` with a single sender matching `EMAIL` are classified; other
+senders are skipped without an API call. This is a testing guard, not sender
+authentication. Send yourself fictional test messages for this exercise.
+
+The command sends the sender, subject, body, and snippet to OpenAI and prints
+`category` (`spam` or `not_spam`) and `confidence` (0–1). Confidence is the
+model's self-assessment, not a calibrated probability. `OPENAI_MODEL` optionally
+overrides the default `gpt-6-astra`. API usage may incur charges. No inbox
+actions are implemented, and classification does not run automatically on
+incoming webhooks yet. Prompts live in `prompts.py`.
+
+The bundled sample uses `learner@example.com`; it will be skipped unless
+`EMAIL` matches. There is no need to change your real account configuration
+just to validate that sample.
+
+Run the offline checks using the standard library (no new dependency):
+
+```sh
+uv run python -m unittest -v test_spam_workflow
+```
