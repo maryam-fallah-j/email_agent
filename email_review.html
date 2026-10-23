@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Email review</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f4ef; color: #202c29; font: 16px/1.6 system-ui, sans-serif; }
+    main { max-width: 920px; margin: 48px auto; padding: 0 24px 48px; }
+    header { border-bottom: 2px solid #234b40; margin-bottom: 28px; padding-bottom: 20px; }
+    h1 { font-size: 36px; margin: 0; letter-spacing: -.04em; }
+    h2 { margin: 0 0 8px; font-size: 21px; overflow-wrap: anywhere; }
+    p { margin: 8px 0; } .muted { color: #52635c; }
+    article, .notice { background: white; border: 1px solid #d6dfd8; border-radius: 12px; padding: 24px; margin: 18px 0; }
+    .badge { display: inline-block; border-radius: 6px; padding: 2px 9px; background: #edf1ec; font-size: 14px; }
+    .spam { color: #8b2c23; background: #fae6df; }
+    .snippet { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; }
+    button, .button { font: inherit; display: inline-block; background: #234b40; color: white; border: none; border-radius: 7px; padding: 9px 16px; cursor: pointer; text-decoration: none; margin: 10px 8px 0 0; }
+    .danger { background: #963a30; } a { color: #234b40; }
+    input[type=checkbox] { width: 18px; height: 18px; margin-right: 8px; }
+    label { display: block; margin: 20px 0 8px; }
+    form { margin: 0; } small { font-size: 14px; }
+  </style>
+</head>
+<body><main>
+  <header>
+    <p class="muted">PERSONAL ASSISTANT / LOCAL REVIEW</p>
+    <h1>Email review</h1>
+    <p>Review the classification. You decide what happens next.</p>
+  </header>
+  {% if mode == 'list' %}
+    <p class="muted">Only messages from your configured test sender are classified. New messages are processed automatically; saved messages wait for your review.</p>
+    <p><a href="/">Refresh results</a></p>
+    {% for record in records %}
+      <article>
+        <h2>{{ record.email.subject or '(No subject)' }}</h2>
+        <p class="muted">{% for sender in record.email.senders %}{{ sender.name or '' }} &lt;{{ sender.email }}&gt;{% if not loop.last %}, {% endif %}{% endfor %}</p>
+        {% if record.classification %}
+          <span class="badge {{ 'spam' if record.classification.category.value == 'spam' else '' }}">{{ record.classification.category.value }}</span>
+          <span class="muted">Confidence {{ '%.0f'|format(record.classification.confidence * 100) }}%</span>
+        {% endif %}
+        <span class="badge">{{ record.status.replace('_', ' ') }}</span>
+        <p class="snippet">{{ (record.email.snippet or record.email.body or 'No preview available.')[:1000] }}</p>
+        <p><small>{{ record.note }}</small></p>
+        {% if record.status in ['pending', 'error'] %}
+          <form method="post" action="/classify/{{ record.key }}">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button type="submit">{{ 'Retry classification' if record.status == 'error' else 'Classify email' }}</button>
+          </form>
+        {% elif record.status == 'classified' and record.classification.category.value == 'spam' %}
+          <a class="button danger" href="/confirm/{{ record.key }}">Delete…</a>
+        {% endif %}
+      </article>
+    {% else %}
+      <div class="notice"><h2>No captured emails yet</h2><p>Keep the receiver and tunnel running, then send yourself a fictional test email.</p></div>
+    {% endfor %}
+    <p class="muted"><small>Confidence is the model's estimate. Review each message yourself. Results reset on restart; saved JSON captures remain on disk.</small></p>
+  {% elif mode == 'confirm' %}
+    <article>
+      <h2>Confirm deletion</h2>
+      <p><strong>{{ record.email.subject or '(No subject)' }}</strong></p>
+      <p>{% for sender in record.email.senders %}{{ sender.email }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+      <p>This sends a delete request to Nylas for this email. The local JSON capture will remain.</p>
+      <form method="post" action="/delete/{{ record.key }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="confirmation" value="{{ token }}">
+        <label><input type="checkbox" name="approved" value="yes" required>I approve deleting this email through Nylas.</label>
+        <button class="danger" type="submit">Confirm deletion</button>
+        <a href="/">Cancel and return</a>
+      </form>
+    </article>
+  {% else %}
+    <div class="notice"><h2>Action could not be completed</h2><p>{{ error }}</p><a href="/">Return to email review</a></div>
+  {% endif %}
+</main></body>
+</html>

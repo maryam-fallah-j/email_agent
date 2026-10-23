@@ -29,7 +29,9 @@ Start the isolated webhook receiver from the project folder:
 uv run --env-file .env python webhook_receiver.py
 ```
 
-It listens on port 8000 and exposes only `/events`. In a second terminal, start the Serveo tunnel:
+This command starts the webhook server on port 8000 and the local review page
+on port 8001. The webhook server exposes only `/events`. In a second terminal,
+start the Serveo tunnel:
 
 ```sh
 ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -R 80:localhost:8000 serveo.net
@@ -88,9 +90,9 @@ authentication. Send yourself fictional test messages for this exercise.
 The command sends the sender, subject, body, and snippet to OpenAI and prints
 `category` (`spam` or `not_spam`) and `confidence` (0–1). Confidence is the
 model's self-assessment, not a calibrated probability. `OPENAI_MODEL` optionally
-overrides the default `gpt-6-astra`. API usage may incur charges. No inbox
-actions are implemented, and classification does not run automatically on
-incoming webhooks yet. Prompts live in `prompts.py`.
+overrides the default `gpt-6-astra`. API usage may incur charges. This terminal
+command only classifies; inbox actions are available through the local review
+page described below. Prompts live in `prompts.py`.
 
 The bundled sample uses `learner@example.com`; it will be skipped unless
 `EMAIL` matches. There is no need to change your real account configuration
@@ -99,5 +101,85 @@ just to validate that sample.
 Run the offline checks using the standard library (no new dependency):
 
 ```sh
-uv run python -m unittest -v test_spam_workflow
+uv run python -m unittest -v test_spam_workflow test_email_review
 ```
+
+## Review results and confirm an action
+
+Start the receiver as above, then open **http://127.0.0.1:8001**. Stop any old
+receiver process with Ctrl+C before starting the updated one. Keep the tunnel
+pointing to **port 8000**; do not tunnel the review port.
+
+The two servers share one in-memory review workflow:
+
+1. A signed, valid new email event is saved before classification starts.
+2. Messages from the single sender matching `EMAIL` are classified in the
+   background. Other senders are marked as skipped.
+3. Refresh the page to see `spam` or `not_spam` and the confidence score.
+4. For spam, choose **Delete…** to open the confirmation page. Check the
+   approval box and choose **Confirm deletion** to send the Nylas request.
+   **Cancel and return** leaves the message alone.
+
+Older saved captures appear when the receiver starts. They wait for you to
+choose **Classify email**, so restarting does not trigger paid API calls for
+all historical email. Classification sends the message content to OpenAI.
+Failed classifications can be retried from the page. Duplicate deliveries
+do not trigger another classification for unchanged content.
+
+The server requires a current spam result, a matching test sender and grant
+ID, and a single-use confirmation tied to that email. Browser requests also
+require a local origin and a form token. These checks prevent the public
+webhook endpoint from being used to delete messages. The review page displays
+email text as escaped text, never executable email HTML.
+
+Deletion uses the Nylas SDK's ordinary `messages.destroy` operation, without
+enabling hard delete. Nylas documents ordinary deletion as moving the message
+to Trash: [Nylas delete-message reference](https://developer.nylas.com/docs/reference/api/messages/delete-message/).
+Your local JSON capture is retained. If Nylas fails or times out, the page
+reports that the result is unknown; inspect the inbox before trying further
+actions. The app does not retry deletion automatically.
+
+Review results and confirmations reset when the process restarts. This is a
+local learning app; keep the review server on loopback and use a single
+process. Sharing or deploying the review page needs proper user authentication
+and persistent action tracking first.
+
+To run the same receiver and review page in Docker:
+
+```sh
+docker compose up --build
+```
+
+Compose reads `.env`, binds both ports to the local machine only, and keeps
+captures in your existing `requests/events/` folder through a bind mount. Run
+the OAuth helper separately when connecting an account for the first time.
+
+## Practice FastAPI with a fictional email
+
+This exercise runs independently on port 8002, so it does not interrupt the
+inbox app. No API key, tunnel, or email account is needed.
+
+In one terminal:
+
+```sh
+uv run uvicorn fastapi_exercise:app --host 127.0.0.1 --port 8002 --reload
+```
+
+Open **http://127.0.0.1:8002/docs** and try `POST /summarize`, or send the bundled
+fictional request from another terminal:
+
+```sh
+uv run python exercise_request.py
+```
+
+The response contains the subject and a word count:
+
+```json
+{"subject": "Project check-in", "word_count": 6}
+```
+
+Trace what happens: Uvicorn accepts the HTTP request; FastAPI finds the route;
+Pydantic checks `subject` and `body`; the handler computes the count; FastAPI
+returns the typed response as JSON. In the docs, omit `body` or send an empty
+string to see a `422` validation response. The calculation is deliberately
+simple so you can focus on how requests and responses work.

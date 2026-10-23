@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from pydantic import ValidationError
 from starlette.requests import Request
 
@@ -93,7 +93,7 @@ class WorkflowTests(unittest.TestCase):
                 "type": "http", "method": "POST", "path": "/events",
                 "headers": [(b"x-nylas-signature", signature.encode())],
             }, receive)
-            return await webhook_receiver.receive_webhook(request)
+            return await webhook_receiver.receive_webhook(request, BackgroundTasks())
 
         secret = "fake-webhook-secret"
         def signature(body):

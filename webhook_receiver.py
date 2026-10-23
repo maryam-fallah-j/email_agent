@@ -1,16 +1,21 @@
 """Receive and verify Nylas webhook notifications."""
 
+import asyncio
 import hashlib
 import hmac
 import os
+import signal
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
 from email_models import NylasWebhookEvent
+from review_app import review_app
+from review_service import review_service
 
 app = FastAPI(
     title="Nylas Webhook Receiver",
@@ -29,8 +34,8 @@ def verify_webhook_challenge(challenge: str | None = None):
 
 
 @app.post("/events")
-async def receive_webhook(request: Request):
-    """Verify and save a raw Nylas notification."""
+async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
+    """Verify, validate, and save before scheduling classification."""
     webhook_secret = os.getenv("NYLAS_WEBHOOK_SECRET")
     if not webhook_secret:
         raise HTTPException(
@@ -61,8 +66,50 @@ async def receive_webhook(request: Request):
     event_path = event_directory / f"{uuid4().hex}.json"
     event_path.write_bytes(raw_body)
 
+    key, should_classify = review_service.add(event)
+    if should_classify:
+        background_tasks.add_task(review_service.classify_record, key)
+
     return {"status": "received", "event_id": event.id, "event_type": event.type}
 
 
+async def serve():
+    """Share review state across two separately bound HTTP servers."""
+    invalid = review_service.restore(Path(__file__).parent / "requests" / "events")
+    if invalid:
+        print(f"Skipped {invalid} invalid saved event(s).")
+    print("Email review: http://127.0.0.1:8001 — tunnel only port 8000")
+    servers = []
+
+    class CompanionServer(uvicorn.Server):
+        @contextmanager
+        def capture_signals(self):
+            # One shared handler below shuts both servers down together.
+            yield
+
+    host = os.getenv("APP_BIND_HOST", "127.0.0.1")
+    for application, port in [(app, 8000), (review_app, 8001)]:
+        servers.append(CompanionServer(uvicorn.Config(
+            application, host=host, port=port, access_log=False,
+        )))
+    loop = asyncio.get_running_loop()
+
+    def stop_servers():
+        force = all(server.should_exit for server in servers)
+        for server in servers:
+            server.should_exit = True
+            server.force_exit = force
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, stop_servers)
+    try:
+        await asyncio.gather(*(server.serve() for server in servers))
+    finally:
+        for server in servers:
+            server.should_exit = True
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.remove_signal_handler(sig)
+
+
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8000, access_log=False)
+    asyncio.run(serve())
