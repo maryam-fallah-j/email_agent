@@ -21,6 +21,59 @@ If `NYLAS_GRANT_ID` is already set, `/nylas/auth` displays the configured ID ins
 
 To view a preview of the five most recent emails, open `http://localhost:5010/nylas/recent-emails`. The response includes each email's sender, subject, received time, unread status, and snippet.
 
+## Week 4: email search and grounded answers
+
+Adapted from the [Week 4 reference](https://github.com/lindseypeng/ai-personal-assistant/tree/week-4)
+to search captured emails rather than apartment listings. The existing folder layout,
+sender testing filter, and explicit inbox-action approval remain in place.
+
+`docker compose up --build` starts PostgreSQL 17 with pgvector and the two-port app.
+Set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, and `DATABASE_URL` in `.env`
+(see `.env.example`). Compose supplies the container database hostname automatically;
+local `uv` commands use the `localhost` URL. The database has a persistent named volume
+and binds only to localhost. Startup enables pgvector and creates missing tables and
+the HNSW cosine index. `create_all` does not migrate existing tables; future schema
+changes will require a migration.
+
+Open **http://127.0.0.1:8001/knowledge** to search by meaning or ask with sources.
+The JSON endpoints `POST /api/search` and `POST /api/ask` accept `question`, `limit`
+(1–10), optional exact `sender`, and `min_similarity` (0–1, default 0.3).
+Requests require `Origin: http://127.0.0.1:8001` (or localhost) and an
+`X-CSRF-Token` matching the token in the local knowledge page's hidden form field.
+Search returns numbered passages, email/chunk IDs, subjects, senders, and similarity.
+Ask returns `answer` with inline `[n]` references and the corresponding `sources`.
+These routes exist only on the local review server, never on public port 8000.
+
+Verified, typed `message.created` events are captured on disk and saved to PostgreSQL
+before embedding. Only the configured `NYLAS_GRANT_ID` and the existing `EMAIL`
+test-sender filter are indexed. HTML is converted to plain text, split into bounded
+overlapping passages, and embedded with `text-embedding-3-small` (1536 dimensions).
+Embedding uses OpenAI; the retrieved passages and question are sent to the answer
+model configured by `OPENAI_MODEL`. Generation uses `store=False`. There are no new
+data sources or automatic email/calendar actions.
+
+Duplicate events reuse stored vectors. Changed content replaces old passages.
+Failed embeddings remain pending and are excluded from search. Database failures
+return 503 after retaining the raw capture, allowing Nylas retries. Startup does not
+make paid calls or automatically replay captures. To explicitly index existing captures
+or retry pending embeddings, run `uv run --env-file .env python rag_service.py --backfill`
+(inside Docker: `docker compose exec app uv run --no-sync python rag_service.py --backfill`).
+Backfill uses the same account/sender filter and reports counts without private content.
+
+No retrieved evidence produces a fixed abstention without calling the answer model.
+The model is instructed to abstain for unsupported questions. Invalid or mismatched
+citations fail closed instead of returning an answer with fabricated sources. Citation
+validation checks source references; factual support still depends on the model, so
+the complete retrieved passages are shown for review. Similarity is a retrieval score,
+not factual confidence, and its threshold may need tuning on your own sample questions.
+
+Tests: `uv run pytest`. The offline suite uses fictional emails and mocked OpenAI.
+Set `TEST_DATABASE_URL` to an isolated PostgreSQL database with pgvector to also run
+the integration checks for persistence, cosine ranking, filters, failure recovery, and
+RAG citation mapping. Each integration test creates and removes its own schema.
+Without that variable the four database checks are skipped. No tests call real OpenAI
+or perform inbox actions.
+
 ## Receive email webhooks
 
 Start the isolated webhook receiver from the project folder:

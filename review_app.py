@@ -11,6 +11,9 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from review_service import ReviewError, review_service
+from rag_models import SearchRequest
+from rag_service import run_query
+from pydantic import ValidationError
 
 review_app = FastAPI(title="Email review", docs_url=None, redoc_url=None, openapi_url=None)
 review_app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
@@ -68,6 +71,49 @@ async def approved_form(request: Request) -> dict[str, str]:
 @review_app.get("/", response_class=HTMLResponse)
 def index():
     return render(mode="list", records=review_service.records())
+
+
+@review_app.get("/knowledge", response_class=HTMLResponse)
+def knowledge():
+    return render_knowledge()
+
+
+def render_knowledge(**context):
+    return HTMLResponse(templates.get_template("email_knowledge.html").render(
+        csrf=review_service.csrf_token, **context,
+    ))
+
+
+@review_app.post("/knowledge/{operation}", response_class=HTMLResponse)
+async def query_knowledge(operation: str, request: Request):
+    if operation not in {"search", "ask"}:
+        raise ReviewError("Unknown search operation.", 404)
+    fields = await approved_form(request)
+    try:
+        query = SearchRequest.model_validate({k: v for k, v in fields.items() if k != "csrf" and v})
+    except ValidationError:
+        raise ReviewError("Enter a question, a limit from 1 to 10, and a similarity from 0 to 1.", 422) from None
+    try:
+        result = await run_in_threadpool(run_query, query, answer=operation == "ask")
+    except Exception:
+        raise ReviewError("Search could not complete. Check PostgreSQL and OpenAI configuration, then retry.", 503) from None
+    return render_knowledge(query=query, answer=result.answer if operation == "ask" else None,
+                            sources=result.sources if operation == "ask" else result)
+
+
+@review_app.post("/api/{operation}")
+async def query_api(operation: str, query: SearchRequest, request: Request):
+    if operation not in {"search", "ask"}:
+        raise ReviewError("Unknown search operation.", 404)
+    if request.headers.get("origin") not in {"http://127.0.0.1:8001", "http://localhost:8001"}:
+        raise ReviewError("Submit this request from the local review server.", 403)
+    if not secrets.compare_digest(request.headers.get("x-csrf-token", "").encode(),
+                                  review_service.csrf_token.encode()):
+        raise ReviewError("Load /knowledge and use its CSRF token.", 403)
+    try:
+        return await run_in_threadpool(run_query, query, answer=operation == "ask")
+    except Exception:
+        raise ReviewError("Search could not complete. Check PostgreSQL and OpenAI configuration, then retry.", 503) from None
 
 
 @review_app.post("/classify/{key}")

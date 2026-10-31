@@ -16,6 +16,9 @@ from fastapi.responses import PlainTextResponse
 from email_models import NylasWebhookEvent
 from review_app import review_app
 from review_service import review_service
+from rag_service import embed_saved, save_event
+from database import initialize_database
+from starlette.concurrency import run_in_threadpool
 
 app = FastAPI(
     title="Nylas Webhook Receiver",
@@ -66,6 +69,13 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
     event_path = event_directory / f"{uuid4().hex}.json"
     event_path.write_bytes(raw_body)
 
+    try:
+        document_key = await run_in_threadpool(save_event, event)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Email storage unavailable; raw capture retained.") from None
+    if document_key:
+        background_tasks.add_task(embed_saved, document_key)
+
     key, should_classify = review_service.add(event)
     if should_classify:
         background_tasks.add_task(review_service.classify_record, key)
@@ -75,6 +85,8 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
 
 async def serve():
     """Share review state across two separately bound HTTP servers."""
+    if os.getenv("DATABASE_URL"):
+        await run_in_threadpool(initialize_database)
     invalid = review_service.restore(Path(__file__).parent / "requests" / "events")
     if invalid:
         print(f"Skipped {invalid} invalid saved event(s).")

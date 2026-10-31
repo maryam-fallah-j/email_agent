@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Search saved emails</title>
+  <style>
+    body { max-width: 850px; margin: 40px auto; padding: 0 20px; font: 17px/1.6 system-ui; color: #233044; background: #fafafa; }
+    label { display: block; margin-top: 12px; }
+    input, textarea, button { font: inherit; padding: 8px; box-sizing: border-box; }
+    textarea { width: 100%; }
+    article { padding: 16px; background: white; border: 1px solid #ddd; margin: 16px 0; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+    button { margin: 16px 8px 0 0; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <a href="/">Back to email review</a>
+  <h1>Search saved emails</h1>
+  <p>Search by meaning or ask a question with email sources. Only captured test emails from your configured account and sender are indexed.</p>
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="question">Question</label>
+    <textarea id="question" name="question" maxlength="2000" required rows="3">{{ query.question if query else '' }}</textarea>
+    <label for="sender">Sender filter (optional)</label>
+    <input id="sender" name="sender" value="{{ query.sender or '' if query else '' }}">
+    <label for="limit">Maximum passages</label>
+    <input id="limit" name="limit" type="number" min="1" max="10" value="{{ query.limit if query else 5 }}">
+    <label for="similarity">Minimum similarity</label>
+    <input id="similarity" name="min_similarity" type="number" min="0" max="1" step="0.05" value="{{ query.min_similarity if query else 0.3 }}">
+    <div><button formaction="/knowledge/search">Search</button><button formaction="/knowledge/ask">Ask with sources</button></div>
+  </form>
+  {% if answer %}<h2>Answer</h2><pre>{{ answer }}</pre>{% endif %}
+  {% if sources is defined %}
+    <h2>Sources</h2>
+    {% for source in sources %}
+      <article id="source-{{ source.number }}">
+        <strong>[{{ source.number }}] {{ source.subject or '(no subject)' }}</strong>
+        <div>{{ source.sender }} · Similarity {{ '%.3f'|format(source.similarity) }}</div>
+        <div>Email {{ source.email_id }} · Passage {{ source.chunk_id }}</div>
+        <pre>{{ source.content }}</pre>
+      </article>
+    {% else %}<p>No matching evidence found.</p>{% endfor %}
+  {% endif %}
+</body>
+</html>

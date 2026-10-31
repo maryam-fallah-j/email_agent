@@ -1,0 +1,121 @@
+"""Normalize, durably store, embed and retrieve captured email passages."""
+
+import hashlib
+import math
+from html.parser import HTMLParser
+
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from database import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, EmailChunk, EmailDocument
+from email_models import NylasWebhookEvent
+from rag_models import SearchRequest, Source
+
+
+class EmailText(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.hidden = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"script", "style"}:
+            self.hidden += 1
+        if tag in {"br", "p", "div", "li", "tr"}:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in {"script", "style"}:
+            self.hidden = max(0, self.hidden - 1)
+        if tag in {"p", "div", "li", "tr"}:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(data)
+
+
+def passages(event: NylasWebhookEvent) -> list[str]:
+    email = event.data.object
+    parser = EmailText()
+    parser.feed(email.body or email.snippet or "")
+    content = " ".join(" ".join(parser.parts).split())
+    # Character chunks are bounded even for non-English text, with overlap.
+    prefix = f"Subject: {(email.subject or '(no subject)')[:500]}\n"
+    if not content:
+        return [prefix] if email.subject else []
+    return [prefix + content[start:start + 1800] for start in range(0, len(content), 1600)]
+
+
+def create_embedding(client, content: str) -> list[float]:
+    response = client.embeddings.create(
+        model=EMBEDDING_MODEL, dimensions=EMBEDDING_DIMENSIONS, input=content,
+    )
+    vector = response.data[0].embedding
+    if len(vector) != EMBEDDING_DIMENSIONS or not all(math.isfinite(x) for x in vector) or not any(vector):
+        raise ValueError("The embedding provider returned an invalid vector.")
+    return vector
+
+
+class EmailRepository:
+    def __init__(self, engine):
+        self.engine = engine
+
+    @staticmethod
+    def lock(db, key):
+        # Serialize concurrent deliveries for the same account/message, including first insert.
+        db.execute(text("SELECT pg_advisory_xact_lock(:key)"),
+                   {"key": int(key[:16], 16) - 2**63})
+
+    def save(self, event: NylasWebhookEvent) -> str:
+        email = event.data.object
+        key = hashlib.sha256(f"{email.grant_id}\0{email.id}".encode()).hexdigest()
+        chunks = passages(event)
+        digest = hashlib.sha256(event.model_dump_json(by_alias=True).encode()).hexdigest()
+        with Session(self.engine) as db, db.begin():
+            self.lock(db, key)
+            document = db.get(EmailDocument, key)
+            if document and document.content_hash == digest:
+                return key
+            if document is None:
+                document = EmailDocument(key=key)
+                db.add(document)
+            document.grant_id, document.email_id = email.grant_id, email.id
+            document.subject = email.subject
+            document.sender = email.senders[0].email.strip().casefold()
+            document.event = event.model_dump(by_alias=True)
+            document.content_hash = digest
+            # Flush removal before replacement to respect the position uniqueness constraint.
+            document.chunks.clear()
+            db.flush()
+            document.chunks = [EmailChunk(position=i, content=content) for i, content in enumerate(chunks)]
+        return key
+
+    def embed_pending(self, key, client):
+        # Persisted pending chunks survive API failures and can be retried by backfill.
+        with Session(self.engine) as db, db.begin():
+            self.lock(db, key)
+            chunks = db.scalars(select(EmailChunk).where(
+                EmailChunk.document_key == key, EmailChunk.embedding.is_(None),
+            ).order_by(EmailChunk.position)).all()
+            for chunk in chunks:
+                chunk.embedding = create_embedding(client, chunk.content)
+
+    def search(self, query: SearchRequest, grant_id: str, client) -> list[Source]:
+        vector = create_embedding(client, query.question)
+        distance = EmailChunk.embedding.cosine_distance(vector)
+        statement = select(EmailChunk, EmailDocument, distance.label("distance")).join(
+            EmailDocument, EmailDocument.key == EmailChunk.document_key,
+        ).where(
+            EmailDocument.grant_id == grant_id,
+            EmailChunk.embedding.is_not(None), EmailChunk.embedding_model == EMBEDDING_MODEL,
+            distance <= 1 - query.min_similarity,
+        )
+        if query.sender:
+            statement = statement.where(EmailDocument.sender == query.sender.strip().casefold())
+        statement = statement.order_by(distance, EmailChunk.id).limit(query.limit)
+        with Session(self.engine) as db:
+            return [Source(number=n, chunk_id=chunk.id, email_id=doc.email_id,
+                           subject=doc.subject, sender=doc.sender, content=chunk.content,
+                           similarity=max(-1.0, min(1.0, 1 - dist)))
+                    for n, (chunk, doc, dist) in enumerate(db.execute(statement), 1)]
