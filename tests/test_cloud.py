@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import os
+import runpy
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlencode
@@ -23,6 +24,12 @@ from tests.test_rag import embedding_client, event, postgres, source
 
 PASSWORD = "fictional-cloud-password-12345"
 ORIGIN = "http://127.0.0.1:8080"
+
+
+def test_cloud_entrypoint_uses_importable_app():
+    with patch.object(cloud_app.uvicorn, "run") as run:
+        runpy.run_path(cloud_app.__file__, run_name="__main__")
+    assert run.call_args.args[0] == "app.api.cloud:app"
 
 
 @pytest.fixture(autouse=True)

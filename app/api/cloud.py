@@ -186,5 +186,5 @@ async def query_api(operation: str, query: SearchRequest, request: Request):
 
 
 if __name__ == "__main__":
-    uvicorn.run("cloud_app:app", host="0.0.0.0", port=int(os.getenv("PORT", "8080")),
+    uvicorn.run("app.api.cloud:app", host="0.0.0.0", port=int(os.getenv("PORT", "8080")),
                 access_log=False, proxy_headers=True)
