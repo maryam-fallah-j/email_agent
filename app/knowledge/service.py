@@ -9,12 +9,13 @@ from pathlib import Path
 
 from openai import OpenAI
 
-from database import get_engine, initialize_database
-from email_models import NylasWebhookEvent
-from email_repository import EmailRepository
-from prompts import RAG_ANSWER_PROMPT
-from rag_models import AskResponse, GroundedAnswer, SearchRequest
-from spam_workflow import is_from_me
+from app import PROJECT_ROOT
+from app.storage.database import get_engine, initialize_database
+from app.email.models import NylasWebhookEvent
+from app.email.repository import EmailRepository
+from app.prompts import RAG_ANSWER_PROMPT
+from app.knowledge.models import AskResponse, GroundedAnswer, SearchRequest
+from app.email.spam_classifier import is_from_me
 
 logger = logging.getLogger(__name__)
 NO_EVIDENCE = "I couldn't find enough evidence in the saved emails to answer that question."
@@ -38,7 +39,7 @@ def embed_saved(key: str):
             EmailRepository(get_engine()).embed_pending(key, client)
     except Exception:
         # Never log provider/DB exceptions containing credentials or email text.
-        logger.warning("Email embedding failed; saved content is pending. Retry with rag_service.py --backfill.")
+        logger.warning("Email embedding failed; saved content is pending. Retry with app.knowledge.service --backfill.")
 
 
 class RagService:
@@ -103,6 +104,6 @@ if __name__ == "__main__":
     parser.add_argument("--backfill", action="store_true", required=True)
     args = parser.parse_args()
     initialize_database()
-    result = backfill(Path(__file__).parent / "requests" / "events")
+    result = backfill(PROJECT_ROOT / "requests" / "events")
     print(result)
     raise SystemExit(1 if result["failed"] else 0)

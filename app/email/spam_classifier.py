@@ -8,8 +8,8 @@ from pathlib import Path
 from openai import OpenAI, OpenAIError
 from pydantic import BaseModel, Field, ValidationError
 
-from email_models import EmailObject, NylasWebhookEvent
-from prompts import SPAM_CLASSIFICATION_PROMPT
+from app.email.models import EmailObject, NylasWebhookEvent
+from app.prompts import SPAM_CLASSIFICATION_PROMPT
 
 
 class EmailCategory(str, Enum):

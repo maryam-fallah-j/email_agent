@@ -15,13 +15,13 @@ from fastapi import BackgroundTasks, HTTPException
 from pydantic import ValidationError
 from starlette.requests import Request
 
-import spam_workflow
-import webhook_receiver
-from email_models import NylasWebhookEvent
-from spam_workflow import Classification, classify, is_from_me, load_email
+from app.email import spam_classifier as spam_workflow
+from app.api import local_webhook as webhook_receiver
+from app.email.models import NylasWebhookEvent
+from app.email.spam_classifier import Classification, classify, is_from_me, load_email
 
 
-SAMPLE = Path(__file__).with_name("sample_email.json")
+SAMPLE = Path(__file__).resolve().parents[1] / "samples" / "sample_email.json"
 
 
 class WorkflowTests(unittest.TestCase):
@@ -101,7 +101,7 @@ class WorkflowTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory, patch.dict(
             os.environ, {"NYLAS_WEBHOOK_SECRET": secret}
-        ), patch.object(webhook_receiver, "__file__", str(Path(directory) / "receiver.py")):
+        ), patch.object(webhook_receiver, "PROJECT_ROOT", Path(directory)):
             valid = SAMPLE.read_bytes()
             for body, signed, status in [(valid, "invalid", 401), (b"{}", signature(b"{}"), 400)]:
                 with self.assertRaises(HTTPException) as error:

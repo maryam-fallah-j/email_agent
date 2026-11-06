@@ -1,9 +1,76 @@
 # AI Personal Assistant
 
-## Week 5: cloud deployment
+The app receives signed Nylas email events, stores typed email passages in PostgreSQL,
+and supports search and cited answers. The local review page also supports spam
+classification and explicitly confirmed actions. Cloud Run deployment is optional.
+
+## Project structure
+
+```text
+email_agent/
+├── app/
+│   ├── api/
+│   │   ├── auth.py                  # Nylas login helper
+│   │   ├── local_webhook.py         # Local signed webhook server
+│   │   ├── local_review.py          # Local review and knowledge pages
+│   │   └── cloud.py                 # Cloud Run routes
+│   ├── email/
+│   │   ├── models.py                # Typed email events
+│   │   ├── repository.py            # Store and search email passages
+│   │   ├── spam_classifier.py       # Spam classification
+│   │   └── cloud_ingestion.py       # Durable cloud webhook processing
+│   ├── knowledge/
+│   │   ├── models.py                # Search and answer types
+│   │   └── service.py               # Embedding, retrieval, cited answers
+│   ├── inbox_review/
+│   │   └── workflow.py              # Review results and confirm actions
+│   ├── storage/
+│   │   └── database.py              # PostgreSQL schema and connection
+│   ├── templates/
+│   │   ├── email_review.html
+│   │   └── email_knowledge.html
+│   └── prompts.py                   # Prompts in one place
+├── scripts/
+│   ├── inbox_import.py              # Manual; never runs on startup
+│   └── deploy_cloudrun.sh
+├── tests/                            # Fictional emails and mocked APIs
+│   ├── test_cloud.py
+│   ├── test_email_review.py
+│   ├── test_inbox_import.py
+│   ├── test_rag.py
+│   └── test_spam_workflow.py
+├── exercises/                        # Standalone learning examples
+│   ├── fastapi_exercise.py
+│   └── exercise_request.py
+├── samples/
+│   └── sample_email.json
+├── docs/
+│   └── cloud_run_deployment.md
+├── requests/
+│   └── events/                      # Local captures; ignored by Git
+├── .env                             # Local secrets; ignored by Git
+├── .env.example
+├── .dockerignore
+├── .gcloudignore
+├── .gitignore
+├── AGENTS.md
+├── README.md
+├── Dockerfile
+├── compose.yaml
+├── cloudrun.env.yaml.example
+├── pyproject.toml
+└── uv.lock
+```
+
+Package `__init__.py` files are omitted from this overview. Keep real credentials
+only in `.env`. The manual Inbox importer is separate from normal app startup;
+running it reads Inbox content and sends passages to OpenAI for embeddings.
+
+## Cloud deployment
 
 The Cloud Run entry point adds password-protected email search, signed Nylas webhooks,
-Supabase-compatible storage and durable processing recovery. See [WEEK5.md](WEEK5.md)
+Supabase-compatible storage and durable processing recovery. See
+[the Cloud Run deployment guide](docs/cloud_run_deployment.md)
 for the deployment setup and verification. Local Docker Compose keeps the existing
 two-port review workflow. The cloud service exposes read-only search and answers.
 
@@ -19,7 +86,7 @@ Start the local authentication helper:
 
 ```sh
 uv sync
-uv run --env-file .env python main.py
+uv run --env-file .env python -m app.api.auth
 ```
 
 Then open `http://localhost:5010/nylas/auth` in your browser and approve access with your email provider. The helper exchanges Nylas's one-time authorization code for a grant ID and displays it. Add that ID as `NYLAS_GRANT_ID` in `.env`, then restart the helper.
@@ -28,11 +95,18 @@ If `NYLAS_GRANT_ID` is already set, `/nylas/auth` displays the configured ID ins
 
 To view a preview of the five most recent emails, open `http://localhost:5010/nylas/recent-emails`. The response includes each email's sender, subject, received time, unread status, and snippet.
 
-## Week 4: email search and grounded answers
+## Email search and grounded answers
+
+To import every message currently in your connected Inbox into local search, run
+`docker compose exec app uv run --no-sync python -m scripts.inbox_import` after Compose is up.
+The command reads the Inbox through Nylas, stores passages in PostgreSQL, and sends
+those passages to OpenAI for embeddings. It prints counts without email content and
+can be rerun to resume failed embeddings. It does not change messages in the inbox.
+Unlike automatic webhook indexing, this explicit import includes all Inbox senders.
 
 Adapted from the [Week 4 reference](https://github.com/lindseypeng/ai-personal-assistant/tree/week-4)
-to search captured emails rather than apartment listings. The existing folder layout,
-sender testing filter, and explicit inbox-action approval remain in place.
+to search captured emails rather than apartment listings. The sender testing
+filter and explicit inbox-action approval remain in place.
 
 `docker compose up --build` starts PostgreSQL 17 with pgvector and the two-port app.
 Set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, and `DATABASE_URL` in `.env`
@@ -66,8 +140,8 @@ Duplicate events reuse stored vectors. Changed content replaces old passages.
 Failed embeddings remain pending and are excluded from search. Database failures
 return 503 after retaining the raw capture, allowing Nylas retries. Startup does not
 make paid calls or automatically replay captures. To explicitly index existing captures
-or retry pending embeddings, run `uv run --env-file .env python rag_service.py --backfill`
-(inside Docker: `docker compose exec app uv run --no-sync python rag_service.py --backfill`).
+or retry pending embeddings, run `uv run --env-file .env python -m app.knowledge.service --backfill`
+(inside Docker: `docker compose exec app uv run --no-sync python -m app.knowledge.service --backfill`).
 Backfill uses the same account/sender filter and reports counts without private content.
 
 No retrieved evidence produces a fixed abstention without calling the answer model.
@@ -89,7 +163,7 @@ or perform inbox actions.
 Start the isolated webhook receiver from the project folder:
 
 ```sh
-uv run --env-file .env python webhook_receiver.py
+uv run --env-file .env python -m app.api.local_webhook
 ```
 
 This command starts the webhook server on port 8000 and the local review page
@@ -108,32 +182,16 @@ SERVER_URL/events
 
 Nylas first calls `GET /events` with a challenge; the receiver echoes it to confirm the endpoint. After the webhook is created, copy its secret into `NYLAS_WEBHOOK_SECRET` in `.env` and restart the receiver. Each `POST /events` is checked against its `X-Nylas-Signature` before the raw JSON is saved under `requests/events/`. Those files are ignored by Git because they can contain email data.
 
-## Try an OpenAI API call
-
-Set `OPENAI_API_KEY` in `.env`, then run the standalone quickstart:
-
-```sh
-uv run --env-file .env python week2/openai_quickstart.py
-```
-
-It sends a short prompt to the OpenAI Responses API and prints the model's reply. API usage may incur charges.
-
-To classify a fictional email into Pydantic-validated fields, run:
-
-```sh
-uv run --env-file .env python week2/structured_output.py
-```
-
 ## Parse and classify saved emails
 
-`email_models.py` validates the event and its nested email fields. The receiver
+`app/email/models.py` validates the event and its nested email fields. The receiver
 now validates signed events before saving them. Restart the receiver to load
 this change; the existing tunnel and webhook URL can stay as they are.
 
 First, validate the fictional sample locally (no API call):
 
 ```sh
-uv run --env-file .env python spam_workflow.py sample_email.json --validate-only
+uv run --env-file .env python -m app.email.spam_classifier samples/sample_email.json --validate-only
 ```
 
 You can use the same command with a JSON path from `requests/events/`.
@@ -142,7 +200,7 @@ Validation does not print the email's private contents.
 To classify one of your own test messages:
 
 ```sh
-uv run --env-file .env python spam_workflow.py requests/events/<filename>.json
+uv run --env-file .env python -m app.email.spam_classifier requests/events/<filename>.json
 ```
 
 Replace `<filename>` with an actual saved filename. Only events of type
@@ -164,7 +222,7 @@ just to validate that sample.
 Run the offline checks using the standard library (no new dependency):
 
 ```sh
-uv run python -m unittest -v test_spam_workflow test_email_review
+uv run python -m unittest -v tests.test_spam_workflow tests.test_email_review
 ```
 
 ## Review results and confirm an action
@@ -225,14 +283,14 @@ inbox app. No API key, tunnel, or email account is needed.
 In one terminal:
 
 ```sh
-uv run uvicorn fastapi_exercise:app --host 127.0.0.1 --port 8002 --reload
+uv run uvicorn exercises.fastapi_exercise:app --host 127.0.0.1 --port 8002 --reload
 ```
 
 Open **http://127.0.0.1:8002/docs** and try `POST /summarize`, or send the bundled
 fictional request from another terminal:
 
 ```sh
-uv run python exercise_request.py
+uv run python exercises/exercise_request.py
 ```
 
 The response contains the subject and a word count:

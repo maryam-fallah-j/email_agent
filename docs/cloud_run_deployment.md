@@ -8,8 +8,8 @@ The application keeps your email schema and Week 4 RAG pipeline. No new Python d
 | Entry point | Purpose |
 | --- | --- |
 | `docker compose up --build` | Existing local webhook receiver on 8000 and confirmation/review UI on 8001 |
-| Docker image default / `uv run --env-file .env python cloud_app.py` | One HTTP server on `0.0.0.0:$PORT` (8080 by default), suitable for Cloud Run |
-| `uv run --env-file .env python cloud_ingestion.py --retry-pending` | Retry durable cloud captures whose processing did not complete |
+| Docker image default / `uv run --env-file .env python -m app.api.cloud` | One HTTP server on `0.0.0.0:$PORT` (8080 by default), suitable for Cloud Run |
+| `uv run --env-file .env python -m app.email.cloud_ingestion --retry-pending` | Retry durable cloud captures whose processing did not complete |
 
 The cloud service exposes password-protected `/` and `/knowledge`, with semantic search and grounded answers.
 Use any username and the `APP_PASSWORD` from Secret Manager. `/api/search` and `/api/ask` need the same
@@ -104,7 +104,7 @@ This file is excluded from Git, Docker context and Cloud Build uploads. Credenti
 Then explicitly deploy:
 
 ```sh
-bash deploy_cloudrun.sh YOUR_PROJECT_ID europe-west3 email-agent
+bash scripts/deploy_cloudrun.sh YOUR_PROJECT_ID europe-west3 email-agent
 ```
 
 The script builds/deploys the service and creates an `email-agent-retry` job from the same image.

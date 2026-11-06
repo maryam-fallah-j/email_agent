@@ -13,15 +13,15 @@ import pytest
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
-import rag_service
-import review_app
-import webhook_receiver
-from database import EMBEDDING_DIMENSIONS, EmailChunk, EmailDocument, initialize_database
-from email_models import NylasWebhookEvent
-from email_repository import EmailRepository, create_embedding, passages
-from rag_models import GroundedAnswer, SearchRequest, Source
-from rag_service import NO_EVIDENCE, RagService
-from test_email_review import request
+from app.knowledge import service as rag_service
+from app.api import local_review as review_app
+from app.api import local_webhook as webhook_receiver
+from app.storage.database import EMBEDDING_DIMENSIONS, EmailChunk, EmailDocument, initialize_database
+from app.email.models import NylasWebhookEvent
+from app.email.repository import EmailRepository, create_embedding, passages
+from app.knowledge.models import GroundedAnswer, SearchRequest, Source
+from app.knowledge.service import NO_EVIDENCE, RagService
+from tests.test_email_review import request
 
 
 def event(message="meeting", body="The fictional team meeting starts at 14:00 in Berlin.", grant="fake-grant"):
@@ -163,7 +163,7 @@ def test_storage_failure_retains_raw_capture_and_returns_retryable_status(tmp_pa
     body = event().model_dump_json(by_alias=True).encode()
     signature = hmac.new(b"fake-secret", body, hashlib.sha256).hexdigest()
     with patch.dict(os.environ, {"NYLAS_WEBHOOK_SECRET": "fake-secret"}), patch.object(
-        webhook_receiver, "__file__", str(tmp_path / "receiver.py")
+        webhook_receiver, "PROJECT_ROOT", tmp_path
     ), patch.object(webhook_receiver, "save_event", side_effect=RuntimeError("private-db-credential")):
         status, content, _ = asyncio.run(request(webhook_receiver.app, "POST", "/events", body, {"x-nylas-signature": signature}, port=8000))
         assert status == 503 and "private-db" not in content
@@ -187,7 +187,7 @@ def test_valid_webhook_stores_before_embedding_and_invalid_payload_is_rejected(t
         actions.append("save")
         return "fake-key"
     with patch.dict(os.environ, {"NYLAS_WEBHOOK_SECRET": "fake-secret", "EMAIL": "someone-else@example.com"}), patch.object(
-        webhook_receiver, "__file__", str(tmp_path / "receiver.py")
+        webhook_receiver, "PROJECT_ROOT", tmp_path
     ), patch.object(webhook_receiver, "save_event", side_effect=save), patch.object(
         webhook_receiver, "embed_saved", side_effect=lambda key: actions.append("embed")
     ):

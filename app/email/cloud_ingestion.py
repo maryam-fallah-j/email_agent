@@ -9,10 +9,10 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from database import WebhookInbox, get_engine, initialize_database
-from email_models import NylasWebhookEvent
-from email_repository import EmailRepository
-from rag_service import eligible
+from app.storage.database import WebhookInbox, get_engine, initialize_database
+from app.email.models import NylasWebhookEvent
+from app.email.repository import EmailRepository
+from app.knowledge.service import eligible
 
 logger = logging.getLogger(__name__)
 

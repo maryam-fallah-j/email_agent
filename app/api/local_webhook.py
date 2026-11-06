@@ -6,18 +6,18 @@ import hmac
 import os
 import signal
 from contextlib import contextmanager
-from pathlib import Path
 from uuid import uuid4
 
 import uvicorn
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from email_models import NylasWebhookEvent
-from review_app import review_app
-from review_service import review_service
-from rag_service import embed_saved, save_event
-from database import initialize_database
+from app import PROJECT_ROOT
+from app.email.models import NylasWebhookEvent
+from app.api.local_review import review_app
+from app.inbox_review.workflow import review_service
+from app.knowledge.service import embed_saved, save_event
+from app.storage.database import initialize_database
 from starlette.concurrency import run_in_threadpool
 
 app = FastAPI(
@@ -64,7 +64,7 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
             detail="Webhook body is not a valid Nylas event.",
         ) from exc
 
-    event_directory = Path(__file__).parent / "requests" / "events"
+    event_directory = PROJECT_ROOT / "requests" / "events"
     event_directory.mkdir(parents=True, exist_ok=True)
     event_path = event_directory / f"{uuid4().hex}.json"
     event_path.write_bytes(raw_body)
@@ -87,7 +87,7 @@ async def serve():
     """Share review state across two separately bound HTTP servers."""
     if os.getenv("DATABASE_URL"):
         await run_in_threadpool(initialize_database)
-    invalid = review_service.restore(Path(__file__).parent / "requests" / "events")
+    invalid = review_service.restore(PROJECT_ROOT / "requests" / "events")
     if invalid:
         print(f"Skipped {invalid} invalid saved event(s).")
     print("Email review: http://127.0.0.1:8001 — tunnel only port 8000")

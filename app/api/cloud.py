@@ -6,7 +6,6 @@ import hashlib
 import hmac
 import os
 from contextlib import asynccontextmanager
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import uvicorn
@@ -16,13 +15,14 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from cloud_ingestion import capture, process_capture
-from database import initialize_database
-from email_models import NylasWebhookEvent
-from rag_models import SearchRequest
-from rag_service import eligible, run_query
+from app import APP_ROOT
+from app.email.cloud_ingestion import capture, process_capture
+from app.storage.database import initialize_database
+from app.email.models import NylasWebhookEvent
+from app.knowledge.models import SearchRequest
+from app.knowledge.service import eligible, run_query
 
-templates = Environment(loader=FileSystemLoader(Path(__file__).parent),
+templates = Environment(loader=FileSystemLoader(APP_ROOT / "templates"),
                         autoescape=select_autoescape(["html"]))
 
 

@@ -2,7 +2,7 @@ services:
   app:
     build: .
     image: email-agent:local
-    command: ["uv", "run", "--no-sync", "python", "webhook_receiver.py"]
+    command: ["uv", "run", "--no-sync", "python", "-m", "app.api.local_webhook"]
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-email_agent}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-email_agent}

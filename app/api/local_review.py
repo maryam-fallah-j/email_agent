@@ -1,7 +1,6 @@
 """Local-only review routes. The webhook server does not mount these routes."""
 
 import secrets
-from pathlib import Path
 from urllib.parse import parse_qs
 
 from fastapi import BackgroundTasks, FastAPI, Request
@@ -10,15 +9,16 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from review_service import ReviewError, review_service
-from rag_models import SearchRequest
-from rag_service import run_query
+from app import APP_ROOT
+from app.inbox_review.workflow import ReviewError, review_service
+from app.knowledge.models import SearchRequest
+from app.knowledge.service import run_query
 from pydantic import ValidationError
 
 review_app = FastAPI(title="Email review", docs_url=None, redoc_url=None, openapi_url=None)
 review_app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 templates = Environment(
-    loader=FileSystemLoader(Path(__file__).parent), autoescape=select_autoescape(["html"]),
+    loader=FileSystemLoader(APP_ROOT / "templates"), autoescape=select_autoescape(["html"]),
 )
 
 

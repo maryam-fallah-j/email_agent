@@ -7,9 +7,9 @@ from html.parser import HTMLParser
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from database import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, EmailChunk, EmailDocument
-from email_models import NylasWebhookEvent
-from rag_models import SearchRequest, Source
+from app.storage.database import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, EmailChunk, EmailDocument
+from app.email.models import NylasWebhookEvent
+from app.knowledge.models import SearchRequest, Source
 
 
 class EmailText(HTMLParser):

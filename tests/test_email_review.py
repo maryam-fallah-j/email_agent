@@ -11,16 +11,16 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-import review_app
-import review_service
-import webhook_receiver
-from email_models import NylasWebhookEvent
-from fastapi_exercise import app as exercise_app
-from review_service import ReviewError, ReviewService
-from spam_workflow import Classification
+from app.api import local_review as review_app
+from app.inbox_review import workflow as review_service
+from app.api import local_webhook as webhook_receiver
+from app.email.models import NylasWebhookEvent
+from exercises.fastapi_exercise import app as exercise_app
+from app.inbox_review.workflow import ReviewError, ReviewService
+from app.email.spam_classifier import Classification
 
 
-SAMPLE = Path(__file__).with_name("sample_email.json")
+SAMPLE = Path(__file__).resolve().parents[1] / "samples" / "sample_email.json"
 
 
 async def request(app, method, path, body=b"", headers=None, port=8001):
@@ -196,7 +196,7 @@ class ReviewTests(unittest.TestCase):
         body = SAMPLE.read_bytes()
         signature = hmac.new(b"fake-secret", body, hashlib.sha256).hexdigest()
         with tempfile.TemporaryDirectory() as directory, patch.object(
-            webhook_receiver, "__file__", str(Path(directory) / "receiver.py")
+            webhook_receiver, "PROJECT_ROOT", Path(directory)
         ), patch.object(webhook_receiver, "review_service", service), patch.object(
             review_service, "OpenAI"
         ), patch.object(review_service, "classify", return_value=Classification(category="spam", confidence=0.9)) as classifier:

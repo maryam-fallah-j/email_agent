@@ -11,8 +11,8 @@ from nylas import Client
 from openai import OpenAI
 from pydantic import BaseModel
 
-from email_models import EmailObject, NylasWebhookEvent
-from spam_workflow import Classification, EmailCategory, classify, is_from_me
+from app.email.models import EmailObject, NylasWebhookEvent
+from app.email.spam_classifier import Classification, EmailCategory, classify, is_from_me
 
 
 class ReviewError(Exception):

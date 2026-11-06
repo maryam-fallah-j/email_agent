@@ -14,12 +14,12 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-import cloud_app
-import cloud_ingestion
-from database import EmailChunk, WebhookInbox
-from rag_models import AskResponse
-from test_email_review import request
-from test_rag import embedding_client, event, postgres, source
+from app.api import cloud as cloud_app
+from app.email import cloud_ingestion as cloud_ingestion
+from app.storage.database import EmailChunk, WebhookInbox
+from app.knowledge.models import AskResponse
+from tests.test_email_review import request
+from tests.test_rag import embedding_client, event, postgres, source
 
 PASSWORD = "fictional-cloud-password-12345"
 ORIGIN = "http://127.0.0.1:8080"
