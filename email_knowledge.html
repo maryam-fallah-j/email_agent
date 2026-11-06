@@ -15,7 +15,7 @@
   </style>
 </head>
 <body>
-  <a href="/">Back to email review</a>
+  {% if not cloud %}<a href="/">Back to email review</a>{% endif %}
   <h1>Search saved emails</h1>
   <p>Search by meaning or ask a question with email sources. Only captured test emails from your configured account and sender are indexed.</p>
   <form method="post">

@@ -7,3 +7,5 @@ __pycache__
 *.py[cod]
 requests
 .pytest_cache
+cloudrun.env.yaml
+*.secret

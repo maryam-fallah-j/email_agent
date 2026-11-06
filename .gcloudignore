@@ -1,0 +1,12 @@
+.gcloudignore
+.git
+.venv
+.env
+.env.*
+!.env.example
+cloudrun.env.yaml
+*.secret
+requests
+__pycache__
+.pytest_cache
+*.pyc

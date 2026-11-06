@@ -10,3 +10,5 @@ __pycache__/
 requests/events/
 
 .DS_Store
+cloudrun.env.yaml
+*.secret

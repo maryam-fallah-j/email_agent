@@ -4,7 +4,7 @@ import os
 from functools import lru_cache
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import ForeignKey, Index, Integer, String, Text, UniqueConstraint, create_engine, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, create_engine, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -14,6 +14,16 @@ EMBEDDING_DIMENSIONS = 1536
 
 class Base(DeclarativeBase):
     pass
+
+
+class WebhookInbox(Base):
+    """Durable signed captures awaiting cloud processing; no container files required."""
+
+    __tablename__ = "webhook_inbox"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    payload: Mapped[str] = mapped_column(Text)
+    received_at = mapped_column(DateTime(timezone=True), server_default=func.now())
+    processed_at = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class EmailDocument(Base):
@@ -53,7 +63,8 @@ def get_engine():
         url = url.replace("postgresql://", "postgresql+psycopg://", 1)
     if not url.startswith("postgresql+psycopg://"):
         raise ValueError("DATABASE_URL must use PostgreSQL with psycopg.")
-    return create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": 5}, hide_parameters=True)
+    return create_engine(url, pool_pre_ping=True, pool_size=3, max_overflow=2,
+                         connect_args={"connect_timeout": 5}, hide_parameters=True)
 
 
 def initialize_database(engine=None):
@@ -61,6 +72,11 @@ def initialize_database(engine=None):
     with engine.begin() as connection:
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(engine)
+    # Supabase exposes public-schema tables through its Data API. With no policies,
+    # RLS denies anon/authenticated roles; the owning PostgreSQL connection still works.
+    with engine.begin() as connection:
+        for table in Base.metadata.sorted_tables:
+            connection.execute(text(f'ALTER TABLE "{table.name}" ENABLE ROW LEVEL SECURITY'))
 
 
 if __name__ == "__main__":

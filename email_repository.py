@@ -72,7 +72,7 @@ class EmailRepository:
         key = hashlib.sha256(f"{email.grant_id}\0{email.id}".encode()).hexdigest()
         chunks = passages(event)
         digest = hashlib.sha256(event.model_dump_json(by_alias=True).encode()).hexdigest()
-        with Session(self.engine) as db, db.begin():
+        with Session(self.engine, join_transaction_mode="create_savepoint") as db, db.begin():
             self.lock(db, key)
             document = db.get(EmailDocument, key)
             if document and document.content_hash == digest:
@@ -93,7 +93,7 @@ class EmailRepository:
 
     def embed_pending(self, key, client):
         # Persisted pending chunks survive API failures and can be retried by backfill.
-        with Session(self.engine) as db, db.begin():
+        with Session(self.engine, join_transaction_mode="create_savepoint") as db, db.begin():
             self.lock(db, key)
             chunks = db.scalars(select(EmailChunk).where(
                 EmailChunk.document_key == key, EmailChunk.embedding.is_(None),
@@ -114,7 +114,7 @@ class EmailRepository:
         if query.sender:
             statement = statement.where(EmailDocument.sender == query.sender.strip().casefold())
         statement = statement.order_by(distance, EmailChunk.id).limit(query.limit)
-        with Session(self.engine) as db:
+        with Session(self.engine, join_transaction_mode="create_savepoint") as db:
             return [Source(number=n, chunk_id=chunk.id, email_id=doc.email_id,
                            subject=doc.subject, sender=doc.sender, content=chunk.content,
                            similarity=max(-1.0, min(1.0, 1 - dist)))

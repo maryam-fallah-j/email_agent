@@ -1,5 +1,12 @@
 # AI Personal Assistant
 
+## Week 5: cloud deployment
+
+The Cloud Run entry point adds password-protected email search, signed Nylas webhooks,
+Supabase-compatible storage and durable processing recovery. See [WEEK5.md](WEEK5.md)
+for the deployment setup and verification. Local Docker Compose keeps the existing
+two-port review workflow. The cloud service exposes read-only search and answers.
+
 ## Connect an inbox through Nylas
 
 Before starting, make sure `.env` has `NYLAS_CLIENT_ID`, `NYLAS_API_KEY`, `NYLAS_API_URI`, and `EMAIL` set. In the Nylas Dashboard, register this callback URI:
@@ -34,6 +41,9 @@ local `uv` commands use the `localhost` URL. The database has a persistent named
 and binds only to localhost. Startup enables pgvector and creates missing tables and
 the HNSW cosine index. `create_all` does not migrate existing tables; future schema
 changes will require a migration.
+
+If port 5432 is already occupied, set `POSTGRES_PORT=5433` and use port 5433 in
+the local `DATABASE_URL`; the container's internal database port stays 5432.
 
 Open **http://127.0.0.1:8001/knowledge** to search by meaning or ask with sources.
 The JSON endpoints `POST /api/search` and `POST /api/ask` accept `question`, `limit`
