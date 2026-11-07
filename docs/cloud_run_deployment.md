@@ -45,7 +45,7 @@ Production traffic must use HTTPS because browser Basic authentication sends the
 
 ## Supabase
 
-Create a Supabase project near your Cloud Run region, for example Frankfurt. Copy the **Session pooler** URI
+Create a Supabase project near your Cloud Run region, for example in Europe. Copy the **Session pooler** URI
 (port 5432) from Connect and add `?sslmode=require` (or `&sslmode=require` if it already has options).
 Use the pooler's exact hostname, username and password; URL-encode special characters in the password.
 Do not use a Supabase anon/publishable key as the database password.
@@ -104,7 +104,7 @@ This file is excluded from Git, Docker context and Cloud Build uploads. Credenti
 Then explicitly deploy:
 
 ```sh
-bash scripts/deploy_cloudrun.sh YOUR_PROJECT_ID europe-west3 email-agent
+bash scripts/deploy_cloudrun.sh YOUR_PROJECT_ID europe-west1 email-agent
 ```
 
 The script builds/deploys the service and creates an `email-agent-retry` job from the same image.
@@ -116,7 +116,7 @@ Create/update the Nylas webhook to use the printed `https://...run.app/events` U
 new secret, add it as a new version of `email-agent-webhook-secret` in Secret Manager, then refresh the service:
 
 ```sh
-gcloud run services update email-agent --region europe-west3 \
+gcloud run services update email-agent --region europe-west1 \
   --update-secrets NYLAS_WEBHOOK_SECRET=email-agent-webhook-secret:latest
 ```
 
@@ -129,7 +129,7 @@ After rotating `APP_PASSWORD`, browsers may need to re-enter credentials and rel
 Run a bounded retry manually:
 
 ```sh
-gcloud run jobs execute email-agent-retry --region europe-west3 --wait
+gcloud run jobs execute email-agent-retry --region europe-west1 --wait
 ```
 
 To recover automatically after interruptions, use Cloud Scheduler with an authenticated Cloud Run job invocation.
@@ -138,11 +138,11 @@ Create a separate invoker account and grant it invocation access to this job onl
 ```sh
 project_id=YOUR_PROJECT_ID
 gcloud iam service-accounts create email-agent-scheduler --project "$project_id"
-gcloud run jobs add-iam-policy-binding email-agent-retry --project "$project_id" --region europe-west3 \
+gcloud run jobs add-iam-policy-binding email-agent-retry --project "$project_id" --region europe-west1 \
   --role roles/run.invoker --member "serviceAccount:email-agent-scheduler@${project_id}.iam.gserviceaccount.com"
-gcloud scheduler jobs create http email-agent-retry --project "$project_id" --location europe-west3 \
+gcloud scheduler jobs create http email-agent-retry --project "$project_id" --location europe-west1 \
   --schedule '*/15 * * * *' --time-zone Europe/Berlin --http-method POST \
-  --uri "https://run.googleapis.com/v2/projects/${project_id}/locations/europe-west3/jobs/email-agent-retry:run" \
+  --uri "https://run.googleapis.com/v2/projects/${project_id}/locations/europe-west1/jobs/email-agent-retry:run" \
   --oauth-service-account-email "email-agent-scheduler@${project_id}.iam.gserviceaccount.com" \
   --oauth-token-scope https://www.googleapis.com/auth/cloud-platform
 ```
@@ -160,9 +160,9 @@ in Supabase, and ask a question with citations. Restart the service and verify t
 Try an unsupported question and an empty sender filter. Confirm `/delete/...` returns 404 after authentication.
 
 ```sh
-gcloud run services logs read email-agent --region europe-west3
-gcloud run revisions list --service email-agent --region europe-west3
-gcloud run services update-traffic email-agent --region europe-west3 --to-revisions PREVIOUS_REVISION=100
+gcloud run services logs read email-agent --region europe-west1
+gcloud run revisions list --service email-agent --region europe-west1
+gcloud run services update-traffic email-agent --region europe-west1 --to-revisions PREVIOUS_REVISION=100
 ```
 
 Rollback changes the running code, not the stored database data. Keep the schema backward compatible.

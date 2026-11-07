@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 project_id=${1:?Usage: bash scripts/deploy_cloudrun.sh PROJECT_ID [REGION] [SERVICE]}
-region=${2:-europe-west3}
+region=${2:-europe-west1}
 service=${3:-email-agent}
 runtime_account="email-agent-run@${project_id}.iam.gserviceaccount.com"
 
