@@ -71,6 +71,7 @@ def test_malformed_authentication_is_rejected(authorization):
 
 
 def test_public_health_and_private_search_no_action_routes():
+    assert send("GET", "/health")[0] == 200
     assert send("GET", "/healthz")[0] == 200
     status, page, response_headers = send("GET", "/", supplied_headers=headers())
     assert status == 200 and "Search saved emails" in page

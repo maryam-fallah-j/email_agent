@@ -14,7 +14,7 @@ The application keeps your email schema and Week 4 RAG pipeline. No new Python d
 The cloud service exposes password-protected `/` and `/knowledge`, with semantic search and grounded answers.
 Use any username and the `APP_PASSWORD` from Secret Manager. `/api/search` and `/api/ask` need the same
 password, an Origin matching the service URL, and the `X-CSRF-Token` from the knowledge page.
-`GET /healthz` reveals only readiness of the running HTTP process; it does not perform a database query.
+`GET /health` reveals only readiness of the running HTTP process; it does not perform a database query.
 `GET /events?challenge=...` echoes Nylas's verification challenge. `POST /events` requires the Nylas HMAC signature.
 
 Only the configured grant and test sender's `message.created` events are accepted for indexing.
@@ -154,7 +154,7 @@ OpenAI calls. Monitor repeated failures rather than leaving an invalid capture r
 
 ## Verify and roll back
 
-Check `/healthz` returns 200, `/knowledge` without a password returns 401, and unsigned `POST /events`
+Check `/health` returns 200, `/knowledge` without a password returns 401, and unsigned `POST /events`
 returns 401. Send a fictional test email from the configured sender, inspect the durable capture and chunks
 in Supabase, and ask a question with citations. Restart the service and verify the email is still searchable.
 Try an unsupported question and an empty sender filter. Confirm `/delete/...` returns 404 after authentication.

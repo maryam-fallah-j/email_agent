@@ -61,7 +61,7 @@ def csrf_token():
 @app.middleware("http")
 async def authenticate(request: Request, call_next):
     password = os.getenv("APP_PASSWORD", "")
-    if request.url.path not in {"/events", "/healthz"}:
+    if request.url.path not in {"/events", "/health", "/healthz"}:
         if len(password) < 16:
             return JSONResponse({"detail": "Cloud access is not configured."}, status_code=503)
         valid = False
@@ -85,6 +85,7 @@ async def authenticate(request: Request, call_next):
     return response
 
 
+@app.get("/health")
 @app.get("/healthz")
 def health():
     return {"status": "ok"}
