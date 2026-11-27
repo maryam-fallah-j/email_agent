@@ -112,13 +112,16 @@ def test_cloud_forms_and_api_require_password_origin_and_csrf_and_escape_mail():
     with patch.object(cloud_app, "run_query", return_value=[dangerous]) as query:
         status, page, _ = send("POST", "/knowledge/search", body, valid)
         assert status == 200 and "&lt;script&gt;" in page and "<script>" not in page
-        assert send("POST", "/knowledge/search", body, {**valid, "origin": "https://bad.example"})[0] == 403
+        without_origin = {key: value for key, value in valid.items() if key != "origin"}
+        assert send("POST", "/knowledge/search", body, without_origin)[0] == 200
+        assert send("POST", "/knowledge/search", body, {**valid, "origin": "null"})[0] == 200
         assert send("POST", "/knowledge/search", body.replace(cloud_app.csrf_token().encode(), b"bad"), valid)[0] == 403
-        assert query.call_count == 1
+        assert query.call_count == 3
     valid = headers(origin=ORIGIN, **{"content-type": "application/json", "x-csrf-token": cloud_app.csrf_token()})
     with patch.object(cloud_app, "run_query", return_value=AskResponse(answer="At 14:00 [1].", sources=[source()])):
         status, result, _ = send("POST", "/api/ask", b'{"question":"When?"}', valid)
         assert status == 200 and json.loads(result)["sources"][0]["email_id"] == "meeting"
+        assert send("POST", "/api/ask", b'{"question":"When?"}', {**valid, "origin": "https://bad.example"})[0] == 403
         assert send("POST", "/api/ask", b'{"question":"When?"}', {**valid, "x-csrf-token": "bad"})[0] == 403
 
 

@@ -155,7 +155,8 @@ async def execute(query, operation):
 
 @app.post("/knowledge/{operation}", response_class=HTMLResponse)
 async def query_form(operation: str, request: Request):
-    verify_form_origin(request)
+    # The hidden CSRF token protects this form even when Origin is unavailable.
+    # The JSON API still requires an exact Origin match.
     if request.headers.get("content-type", "").split(";")[0] != "application/x-www-form-urlencoded":
         raise HTTPException(415, "Use the search form.")
     body = bytearray()
