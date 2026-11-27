@@ -18,7 +18,7 @@ from starlette.requests import Request
 from app.email import spam_classifier as spam_workflow
 from app.api import local_webhook as webhook_receiver
 from app.email.models import NylasWebhookEvent
-from app.email.spam_classifier import Classification, classify, is_from_me, load_email
+from app.email.spam_classifier import Classification, classify, is_from_me, is_from_test_sender, load_email
 
 
 SAMPLE = Path(__file__).resolve().parents[1] / "samples" / "sample_email.json"
@@ -32,6 +32,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(is_from_me(self.email, " Learner@Example.com "))
         self.assertFalse(is_from_me(self.email, "another@example.com"))
         self.assertFalse(is_from_me(self.email, ""))
+        self.assertTrue(is_from_test_sender(self.email, "other@example.com", " LEARNER@example.com "))
+        self.assertFalse(is_from_test_sender(self.email, "other@example.com", ""))
+        multiple = self.email.model_copy(deep=True)
+        multiple.senders.append(self.email.senders[0])
+        self.assertFalse(is_from_test_sender(multiple, "learner@example.com", "other@example.com"))
 
     def test_missing_identity_rejected_but_empty_subject_allowed(self):
         payload = json.loads(SAMPLE.read_text())

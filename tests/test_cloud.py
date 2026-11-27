@@ -38,7 +38,7 @@ def config(monkeypatch):
         "APP_PASSWORD": PASSWORD, "APP_ORIGIN": ORIGIN,
         "DATABASE_URL": "postgresql://fake:fake@localhost/fake",
         "NYLAS_WEBHOOK_SECRET": "fake-webhook-secret", "NYLAS_GRANT_ID": "fake-grant",
-        "EMAIL": "learner@example.com", "OPENAI_API_KEY": "fake-key",
+        "EMAIL": "learner@example.com", "SECOND_SENDER_EMAIL": "", "OPENAI_API_KEY": "fake-key",
     }.items():
         monkeypatch.setenv(key, value)
 
@@ -138,6 +138,22 @@ def test_webhook_signed_and_durable_before_processing_without_basic_auth():
         capture.assert_called_once_with(body)
         other = event(grant="other").model_dump_json(by_alias=True).encode()
         assert json.loads(send("POST", "/events", other, signed(other))[1])["status"] == "skipped"
+        assert capture.call_count == 1
+
+
+def test_webhook_accepts_configured_second_sender_only_from_same_grant(monkeypatch):
+    monkeypatch.setenv("SECOND_SENDER_EMAIL", "second@example.com")
+    second = event(message="second")
+    second.data.object.senders[0].email = "second@example.com"
+    raw = second.model_dump_json(by_alias=True).encode()
+    with patch.object(cloud_app, "capture", return_value="key") as capture, patch.object(
+        cloud_app, "process_capture"
+    ):
+        assert send("POST", "/events", raw, signed(raw))[0] == 200
+        capture.assert_called_once_with(raw)
+        second.data.object.grant_id = "another-grant"
+        wrong_grant = second.model_dump_json(by_alias=True).encode()
+        assert json.loads(send("POST", "/events", wrong_grant, signed(wrong_grant))[1])["status"] == "skipped"
         assert capture.call_count == 1
 
 

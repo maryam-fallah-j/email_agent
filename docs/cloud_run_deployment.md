@@ -17,7 +17,8 @@ password, an Origin matching the service URL, and the `X-CSRF-Token` from the kn
 `GET /health` reveals only readiness of the running HTTP process; it does not perform a database query.
 `GET /events?challenge=...` echoes Nylas's verification challenge. `POST /events` requires the Nylas HMAC signature.
 
-Only the configured grant and test sender's `message.created` events are accepted for indexing.
+Only the configured grant and `message.created` events from `EMAIL` or optional
+`SECOND_SENDER_EMAIL` are accepted for indexing.
 Their complete signed JSON is committed to `webhook_inbox` before a 200 response. Background processing
 normalizes, chunks, embeds and stores the email, then marks the capture processed. Failures leave the capture
 pending. Duplicate deliveries share a capture; concurrent processors serialize with a database lock.
@@ -99,7 +100,9 @@ and the build account needs its documented source-builder permissions. If an org
 invocation, resolve that policy before deployment: Nylas must reach the signed `/events` route.
 No Nylas API key is required in the cloud service because it never performs inbox actions.
 
-Copy `cloudrun.env.yaml.example` to `cloudrun.env.yaml` and fill in your grant ID and test-sender address.
+Copy `cloudrun.env.yaml.example` to `cloudrun.env.yaml` and fill in your grant
+ID and up to two test-sender addresses.
+The second address is another sender in the same connected inbox, not another Nylas grant.
 This file is excluded from Git, Docker context and Cloud Build uploads. Credentials go only in Secret Manager.
 Then explicitly deploy:
 

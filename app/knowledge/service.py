@@ -15,7 +15,7 @@ from app.email.models import NylasWebhookEvent
 from app.email.repository import EmailRepository
 from app.prompts import RAG_ANSWER_PROMPT
 from app.knowledge.models import AskResponse, GroundedAnswer, SearchRequest
-from app.email.spam_classifier import is_from_me
+from app.email.spam_classifier import is_from_test_sender
 
 logger = logging.getLogger(__name__)
 NO_EVIDENCE = "I couldn't find enough evidence in the saved emails to answer that question."
@@ -24,7 +24,8 @@ NO_EVIDENCE = "I couldn't find enough evidence in the saved emails to answer tha
 def eligible(event: NylasWebhookEvent) -> bool:
     return (event.type == "message.created"
             and event.data.object.grant_id == os.getenv("NYLAS_GRANT_ID", "")
-            and is_from_me(event.data.object, os.getenv("EMAIL", "")))
+            and is_from_test_sender(event.data.object, os.getenv("EMAIL", ""),
+                                    os.getenv("SECOND_SENDER_EMAIL", "")))
 
 
 def save_event(event: NylasWebhookEvent) -> str | None:

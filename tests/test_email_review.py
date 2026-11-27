@@ -57,6 +57,7 @@ class ReviewTests(unittest.TestCase):
     def setUp(self):
         self.environment = patch.dict(os.environ, {
             "EMAIL": "learner@example.com", "NYLAS_GRANT_ID": "sample-grant",
+            "SECOND_SENDER_EMAIL": "",
             "NYLAS_API_KEY": "fake-key", "NYLAS_API_URI": "https://api.example.com",
             "NYLAS_WEBHOOK_SECRET": "fake-secret",
         })
@@ -152,6 +153,22 @@ class ReviewTests(unittest.TestCase):
                 self.service.confirmation(key)
             self.assertEqual(error.exception.status, 403)
             client.assert_not_called()
+
+    def test_second_sender_can_be_classified_but_not_deleted(self):
+        with patch.dict(os.environ, {"SECOND_SENDER_EMAIL": "second@example.com"}):
+            event = self.event.model_copy(deep=True)
+            event.data.object.id = "fictional-second-sender"
+            event.data.object.senders[0].email = "second@example.com"
+            key, pending = self.service.add(event)
+            self.assertTrue(pending)
+            with patch.object(review_service, "OpenAI"), patch.object(
+                review_service, "classify", return_value=Classification(category="spam", confidence=0.9)
+            ):
+                self.service.classify_record(key)
+            self.assertEqual(self.service.get(key).status, "classified")
+            with self.assertRaises(ReviewError) as error:
+                self.service.confirmation(key)
+            self.assertEqual(error.exception.status, 403)
 
     def test_changed_content_invalidates_classification_and_confirmation(self):
         self.classified()

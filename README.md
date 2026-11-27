@@ -76,7 +76,10 @@ two-port review workflow. The cloud service exposes read-only search and answers
 
 ## Connect an inbox through Nylas
 
-Before starting, make sure `.env` has `NYLAS_CLIENT_ID`, `NYLAS_API_KEY`, `NYLAS_API_URI`, and `EMAIL` set. In the Nylas Dashboard, register this callback URI:
+Before starting, make sure `.env` has `NYLAS_CLIENT_ID`, `NYLAS_API_KEY`,
+`NYLAS_API_URI`, and `EMAIL` set. Optional `SECOND_SENDER_EMAIL` allows one more
+exact sender within the same connected inbox; it does not connect another
+account. In the Nylas Dashboard, register this callback URI:
 
 ```text
 http://localhost:5010/oauth/exchange
@@ -129,9 +132,10 @@ Ask returns `answer` with inline `[n]` references and the corresponding `sources
 These routes exist only on the local review server, never on public port 8000.
 
 Verified, typed `message.created` events are captured on disk and saved to PostgreSQL
-before embedding. Only the configured `NYLAS_GRANT_ID` and the existing `EMAIL`
-test-sender filter are indexed. HTML is converted to plain text, split into bounded
-overlapping passages, and embedded with `text-embedding-3-small` (1536 dimensions).
+before embedding. Only the configured `NYLAS_GRANT_ID` and senders matching `EMAIL`
+or optional `SECOND_SENDER_EMAIL` are indexed. HTML is converted to plain text,
+split into bounded overlapping passages, and embedded with
+`text-embedding-3-small` (1536 dimensions).
 Embedding uses OpenAI; the retrieved passages and question are sent to the answer
 model configured by `OPENAI_MODEL`. Generation uses `store=False`. There are no new
 data sources or automatic email/calendar actions.
@@ -204,9 +208,10 @@ uv run --env-file .env python -m app.email.spam_classifier requests/events/<file
 ```
 
 Replace `<filename>` with an actual saved filename. Only events of type
-`message.created` with a single sender matching `EMAIL` are classified; other
-senders are skipped without an API call. This is a testing guard, not sender
-authentication. Send yourself fictional test messages for this exercise.
+`message.created` with one sender matching `EMAIL` or `SECOND_SENDER_EMAIL` are
+classified; other senders are skipped without an API call. This is a testing
+guard, not sender authentication. Send yourself fictional test messages for
+this exercise.
 
 The command sends the sender, subject, body, and snippet to OpenAI and prints
 `category` (`spam` or `not_spam`) and `confidence` (0–1). Confidence is the
@@ -234,7 +239,7 @@ pointing to **port 8000**; do not tunnel the review port.
 The two servers share one in-memory review workflow:
 
 1. A signed, valid new email event is saved before classification starts.
-2. Messages from the single sender matching `EMAIL` are classified in the
+2. Messages from either configured test sender are classified in the
    background. Other senders are marked as skipped.
 3. Refresh the page to see `spam` or `not_spam` and the confidence score.
 4. For spam, choose **Delete…** to open the confirmation page. Check the
@@ -247,11 +252,12 @@ all historical email. Classification sends the message content to OpenAI.
 Failed classifications can be retried from the page. Duplicate deliveries
 do not trigger another classification for unchanged content.
 
-The server requires a current spam result, a matching test sender and grant
-ID, and a single-use confirmation tied to that email. Browser requests also
+Deleting requires a current spam result, a matching primary `EMAIL` sender and
+grant ID, and a single-use confirmation tied to that email. Browser requests also
 require a local origin and a form token. These checks prevent the public
 webhook endpoint from being used to delete messages. The review page displays
 email text as escaped text, never executable email HTML.
+The second sender can be classified but is not eligible for local deletion.
 
 Deletion uses the Nylas SDK's ordinary `messages.destroy` operation, without
 enabling hard delete. Nylas documents ordinary deletion as moving the message

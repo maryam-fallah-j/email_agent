@@ -30,11 +30,16 @@ def load_email(path: Path) -> EmailObject:
 
 
 def is_from_me(email: EmailObject, own_address: str) -> bool:
-    """Limit testing to a single sender matching EMAIL in .env."""
+    """Match one sender against one address; used by local deletion safeguards."""
     address = own_address.strip().casefold()
     return bool(address) and len(email.senders) == 1 and (
         email.senders[0].email.strip().casefold() == address
     )
+
+
+def is_from_test_sender(email: EmailObject, first: str, second: str = "") -> bool:
+    """Limit test processing to either configured sender within one inbox."""
+    return is_from_me(email, first) or is_from_me(email, second)
 
 
 def classify(email: EmailObject, client: OpenAI, model: str) -> Classification:
@@ -85,8 +90,8 @@ def main() -> None:
     own_address = os.getenv("EMAIL", "")
     if not own_address.strip():
         parser.exit(1, "Set EMAIL in .env before running classification.\n")
-    if not is_from_me(email, own_address):
-        print("Skipped: sender does not match EMAIL. No OpenAI request made.")
+    if not is_from_test_sender(email, own_address, os.getenv("SECOND_SENDER_EMAIL", "")):
+        print("Skipped: sender does not match either test address. No OpenAI request made.")
         return
     if not os.getenv("OPENAI_API_KEY"):
         parser.exit(1, "Set OPENAI_API_KEY in .env before running classification.\n")

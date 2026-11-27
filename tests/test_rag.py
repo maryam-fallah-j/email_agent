@@ -119,7 +119,8 @@ def test_query_validation(fields):
 
 
 def test_indexing_preserves_current_test_sender_and_account_scope():
-    with patch.dict(os.environ, {"DATABASE_URL": "fake", "NYLAS_GRANT_ID": "fake-grant", "EMAIL": "learner@example.com"}), patch.object(
+    with patch.dict(os.environ, {"DATABASE_URL": "fake", "NYLAS_GRANT_ID": "fake-grant",
+                               "EMAIL": "learner@example.com", "SECOND_SENDER_EMAIL": "second@example.com"}), patch.object(
         rag_service, "EmailRepository"
     ) as repository, patch.object(rag_service, "get_engine"):
         assert rag_service.save_event(event(grant="other")) is None
@@ -131,7 +132,10 @@ def test_indexing_preserves_current_test_sender_and_account_scope():
         assert rag_service.save_event(wrong_type) is None
         repository.assert_not_called()
         rag_service.save_event(event())
-        repository.return_value.save.assert_called_once()
+        second = event(message="second")
+        second.data.object.senders[0].email = "SECOND@EXAMPLE.COM"
+        rag_service.save_event(second)
+        assert repository.return_value.save.call_count == 2
 
 
 def test_local_search_forms_escape_content_and_require_csrf():

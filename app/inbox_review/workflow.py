@@ -12,7 +12,7 @@ from openai import OpenAI
 from pydantic import BaseModel
 
 from app.email.models import EmailObject, NylasWebhookEvent
-from app.email.spam_classifier import Classification, EmailCategory, classify, is_from_me
+from app.email.spam_classifier import Classification, EmailCategory, classify, is_from_me, is_from_test_sender
 
 
 class ReviewError(Exception):
@@ -55,8 +55,10 @@ class ReviewService:
                 record.status, record.note = "skipped", "Only new-message events are classified."
             elif not os.getenv("EMAIL", "").strip():
                 record.status, record.note = "error", "Set EMAIL in .env, then restart."
-            elif not is_from_me(email, os.environ["EMAIL"]):
-                record.status, record.note = "skipped", "Sender does not match your test address."
+            elif not is_from_test_sender(
+                email, os.environ["EMAIL"], os.getenv("SECOND_SENDER_EMAIL", "")
+            ):
+                record.status, record.note = "skipped", "Sender does not match either test address."
             self._records[key] = record
             self._confirmations.pop(key, None)
             return key, record.status == "pending"
@@ -86,8 +88,10 @@ class ReviewService:
             record = self._records.get(key)
             if not record or record.status not in {"pending", "error"}:
                 return
-            if not is_from_me(record.email, os.getenv("EMAIL", "")):
-                record.status, record.note = "skipped", "Sender does not match your test address."
+            if not is_from_test_sender(
+                record.email, os.getenv("EMAIL", ""), os.getenv("SECOND_SENDER_EMAIL", "")
+            ):
+                record.status, record.note = "skipped", "Sender does not match either test address."
                 return
             record.status, record.note = "classifying", "Classification in progress. Refresh shortly."
             self._confirmations.pop(key, None)
