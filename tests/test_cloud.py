@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.api import cloud as cloud_app
 from app.email import cloud_ingestion as cloud_ingestion
-from app.storage.database import EmailChunk, WebhookInbox
+from app.storage.database import EmailAnalysis, EmailChunk, WebhookInbox
+from app.email.structured_output import EmailClassification
 from app.knowledge.models import AskResponse
 from tests.test_email_review import request
 from tests.test_rag import embedding_client, event, postgres, source
@@ -56,7 +57,7 @@ def signed(body):
     return {"x-nylas-signature": hmac.new(b"fake-webhook-secret", body, hashlib.sha256).hexdigest()}
 
 
-@pytest.mark.parametrize("path", ["/", "/knowledge", "/api/search", "/delete/fake", "/docs"])
+@pytest.mark.parametrize("path", ["/", "/knowledge", "/analyses", "/api/search", "/delete/fake", "/docs"])
 def test_every_non_public_route_requires_password(path):
     status, _, response_headers = send("GET", path)
     assert status == 401
@@ -79,6 +80,20 @@ def test_public_health_and_private_search_no_action_routes():
     assert response_headers[b"cache-control"] == b"no-store"
     for path in ["/delete/fake", "/confirm/fake", "/classify/fake"]:
         assert send("POST", path, supplied_headers=headers())[0] == 404
+
+
+def test_analyses_page_escapes_saved_summary():
+    from app.email.repository import AnalysisView
+    row = AnalysisView(email_id="fake", subject="<script>bad()</script>",
+                       sender="learner@example.com", category="task", priority="normal",
+                       summary="<b>fictional</b>", needs_reply=True)
+    with patch.object(cloud_app, "get_engine", return_value="fake"), patch.object(
+        cloud_app.EmailRepository, "list_analyses", return_value=[row]
+    ):
+        status, page, response_headers = send("GET", "/analyses", supplied_headers=headers())
+    assert status == 200 and "&lt;script&gt;" in page and "<script>" not in page
+    assert "&lt;b&gt;fictional&lt;/b&gt;" in page and "Needs reply" in page
+    assert response_headers[b"cache-control"] == b"no-store"
 
 
 def test_missing_or_short_password_fails_closed(monkeypatch):
@@ -180,11 +195,15 @@ def test_pgvector_capture_survives_failed_processing_then_retries_once(postgres)
             assert db.get(WebhookInbox, key).payload == raw.decode()
             assert db.get(WebhookInbox, key).processed_at is None
         client.embeddings.create.side_effect = None
+        client.responses.parse.return_value = SimpleNamespace(output_parsed=EmailClassification(
+            category="meeting", priority="normal", summary="Meeting at 14:00.", needs_reply=True))
         assert cloud_ingestion.retry_pending() == {"processed": 1, "failed": 0}
         assert cloud_ingestion.process_capture(key) is True
         assert client.embeddings.create.call_count == 2
+        assert client.responses.parse.call_count == 1
         with Session(postgres) as db:
             assert db.scalar(select(func.count()).select_from(WebhookInbox)) == 1
             assert db.get(WebhookInbox, key).processed_at is not None
             assert db.scalar(select(func.count()).select_from(EmailChunk)) == 1
+            assert db.scalar(select(func.count()).select_from(EmailAnalysis)) == 1
             assert all(db.scalars(text("SELECT relrowsecurity FROM pg_class WHERE relname IN ('webhook_inbox','email_chunks','email_documents')")))

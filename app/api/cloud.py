@@ -19,6 +19,8 @@ from app import APP_ROOT
 from app.email.cloud_ingestion import capture, process_capture
 from app.storage.database import initialize_database
 from app.email.models import NylasWebhookEvent
+from app.email.repository import EmailRepository
+from app.storage.database import get_engine
 from app.knowledge.models import SearchRequest
 from app.knowledge.service import eligible, run_query
 
@@ -134,6 +136,19 @@ def render(**context):
 @app.get("/knowledge", response_class=HTMLResponse)
 def knowledge():
     return render()
+
+
+@app.get("/analyses", response_class=HTMLResponse)
+async def analyses():
+    try:
+        rows = await run_in_threadpool(
+            EmailRepository(get_engine()).list_analyses,
+            os.getenv("NYLAS_GRANT_ID", ""),
+            [os.getenv("EMAIL", ""), os.getenv("SECOND_SENDER_EMAIL", "")],
+        )
+    except Exception:
+        raise HTTPException(503, "Email results unavailable. Retry later.") from None
+    return HTMLResponse(templates.get_template("email_analyses.html").render(rows=rows))
 
 
 def verify_form_origin(request: Request):

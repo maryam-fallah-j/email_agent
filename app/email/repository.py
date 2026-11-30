@@ -2,37 +2,15 @@
 
 import hashlib
 import math
-from html.parser import HTMLParser
+from dataclasses import dataclass
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.storage.database import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, EmailChunk, EmailDocument
+from app.storage.database import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, EmailAnalysis, EmailChunk, EmailDocument
 from app.email.models import NylasWebhookEvent
+from app.email.structured_output import EmailText, analyze
 from app.knowledge.models import SearchRequest, Source
-
-
-class EmailText(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.parts = []
-        self.hidden = 0
-
-    def handle_starttag(self, tag, attrs):
-        if tag in {"script", "style"}:
-            self.hidden += 1
-        if tag in {"br", "p", "div", "li", "tr"}:
-            self.parts.append("\n")
-
-    def handle_endtag(self, tag):
-        if tag in {"script", "style"}:
-            self.hidden = max(0, self.hidden - 1)
-        if tag in {"p", "div", "li", "tr"}:
-            self.parts.append("\n")
-
-    def handle_data(self, data):
-        if not self.hidden:
-            self.parts.append(data)
 
 
 def passages(event: NylasWebhookEvent) -> list[str]:
@@ -55,6 +33,17 @@ def create_embedding(client, content: str) -> list[float]:
     if len(vector) != EMBEDDING_DIMENSIONS or not all(math.isfinite(x) for x in vector) or not any(vector):
         raise ValueError("The embedding provider returned an invalid vector.")
     return vector
+
+
+@dataclass(frozen=True)
+class AnalysisView:
+    email_id: str
+    subject: str | None
+    sender: str
+    category: str
+    priority: str
+    summary: str
+    needs_reply: bool
 
 
 class EmailRepository:
@@ -100,6 +89,44 @@ class EmailRepository:
             ).order_by(EmailChunk.position)).all()
             for chunk in chunks:
                 chunk.embedding = create_embedding(client, chunk.content)
+
+    def analyze_pending(self, key, client, model):
+        with Session(self.engine, join_transaction_mode="create_savepoint") as db, db.begin():
+            self.lock(db, key)
+            document = db.get(EmailDocument, key)
+            if document is None:
+                raise ValueError("Saved email is missing.")
+            existing = db.get(EmailAnalysis, key)
+            if existing is not None and existing.content_hash == document.content_hash:
+                return
+            email = NylasWebhookEvent.model_validate(document.event).data.object
+            result = analyze(email, client, model)
+            if existing is None:
+                existing = EmailAnalysis(document_key=key)
+                db.add(existing)
+            existing.content_hash = document.content_hash
+            existing.category = result.category
+            existing.priority = result.priority
+            existing.summary = result.summary
+            existing.needs_reply = result.needs_reply
+
+    def list_analyses(self, grant_id: str, senders: list[str], limit: int = 50) -> list[AnalysisView]:
+        allowed = [sender.strip().casefold() for sender in senders if sender.strip()]
+        if not grant_id or not allowed:
+            return []
+        statement = (select(EmailAnalysis, EmailDocument)
+                     .join(EmailDocument, EmailDocument.key == EmailAnalysis.document_key)
+                     .where(EmailDocument.grant_id == grant_id,
+                            EmailDocument.sender.in_(allowed),
+                            EmailAnalysis.content_hash == EmailDocument.content_hash)
+                     .order_by(EmailAnalysis.analyzed_at.desc(), EmailDocument.key)
+                     .limit(limit))
+        with Session(self.engine, join_transaction_mode="create_savepoint") as db:
+            return [AnalysisView(email_id=doc.email_id, subject=doc.subject,
+                                 sender=doc.sender, category=row.category,
+                                 priority=row.priority, summary=row.summary,
+                                 needs_reply=row.needs_reply)
+                    for row, doc in db.execute(statement)]
 
     def search(self, query: SearchRequest, grant_id: str, client) -> list[Source]:
         vector = create_embedding(client, query.question)

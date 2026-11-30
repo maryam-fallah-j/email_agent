@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Structured email results</title>
+  <style>
+    body { max-width: 850px; margin: 40px auto; padding: 0 20px; font: 17px/1.6 system-ui; color: #233044; background: #fafafa; }
+    article { padding: 16px; background: white; border: 1px solid #ddd; margin: 16px 0; }
+    dd { margin: 0 0 12px 0; overflow-wrap: anywhere; }
+    dt { font-weight: bold; }
+  </style>
+</head>
+<body>
+  <a href="/knowledge">Back to knowledge</a>
+  <h1>Structured email results</h1>
+  <p>Saved emails from your allowed senders are analyzed when new webhook events arrive. Results are for review only.</p>
+  {% for row in rows %}
+    <article>
+      <h2>{{ row.subject or '(no subject)' }}</h2>
+      <p>From {{ row.sender }}</p>
+      <dl>
+        <dt>Category</dt><dd>{{ row.category }}</dd>
+        <dt>Priority</dt><dd>{{ row.priority }}</dd>
+        <dt>Summary</dt><dd>{{ row.summary }}</dd>
+        <dt>Needs reply</dt><dd>{{ 'Yes' if row.needs_reply else 'No' }}</dd>
+      </dl>
+    </article>
+  {% else %}
+    <p>No structured results yet. Send a new test email from an allowed sender.</p>
+  {% endfor %}
+</body>
+</html>

@@ -17,6 +17,7 @@
 <body>
   {% if not cloud %}<a href="/">Back to email review</a>{% endif %}
   <h1>Search saved emails</h1>
+  {% if cloud %}<p><a href="/analyses">View structured email results</a></p>{% endif %}
   <p>Search by meaning or ask a question with email sources. Only captured test emails from your configured account and allowed senders are indexed.</p>
   <form method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}">

@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session
 from app.knowledge import service as rag_service
 from app.api import local_review as review_app
 from app.api import local_webhook as webhook_receiver
-from app.storage.database import EMBEDDING_DIMENSIONS, EmailChunk, EmailDocument, initialize_database
+from app.storage.database import EMBEDDING_DIMENSIONS, EmailAnalysis, EmailChunk, EmailDocument, initialize_database
+from app.email.structured_output import EmailClassification
 from app.email.models import NylasWebhookEvent
 from app.email.repository import EmailRepository, create_embedding, passages
 from app.knowledge.models import GroundedAnswer, SearchRequest, Source
@@ -254,6 +255,25 @@ def test_pgvector_ingestion_deduplication_updates_and_recovery(postgres):
     client.embeddings.create.side_effect = None
     repo.embed_pending(key, client)
     assert repo.search(SearchRequest(question="When?"), "fake-grant", client)[0].email_id == "meeting"
+
+
+def test_pgvector_structured_results_are_scoped_and_refresh_on_change(postgres):
+    repo, client = EmailRepository(postgres), embedding_client()
+    client.responses.parse.return_value = SimpleNamespace(output_parsed=EmailClassification(
+        category="meeting", priority="normal", summary="Meeting at 14:00.", needs_reply=True))
+    key = repo.save(event())
+    repo.analyze_pending(key, client, "fake-model")
+    repo.analyze_pending(key, client, "fake-model")
+    assert client.responses.parse.call_count == 1
+    assert len(repo.list_analyses("fake-grant", ["learner@example.com"])) == 1
+    assert repo.list_analyses("other-grant", ["learner@example.com"]) == []
+    assert repo.list_analyses("fake-grant", ["other@example.com"]) == []
+    repo.save(event(body="The fictional meeting moved to 16:00."))
+    assert repo.list_analyses("fake-grant", ["learner@example.com"]) == []
+    repo.analyze_pending(key, client, "fake-model")
+    assert client.responses.parse.call_count == 2
+    with Session(postgres) as db:
+        assert db.scalar(select(func.count()).select_from(EmailAnalysis)) == 1
 
 
 def test_pgvector_cosine_ranking_filters_scope_and_threshold(postgres):

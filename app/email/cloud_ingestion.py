@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import logging
+import os
 
 from openai import OpenAI
 from sqlalchemy import func, select
@@ -42,6 +43,8 @@ def process_capture(key: str) -> bool:
                 document_key = repository.save(event)
                 with OpenAI(timeout=30, max_retries=0) as client:
                     repository.embed_pending(document_key, client)
+                    repository.analyze_pending(document_key, client,
+                                               os.getenv("OPENAI_MODEL") or "gpt-6-astra")
             row.processed_at = func.now()
         return True
     except Exception:

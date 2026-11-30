@@ -1,7 +1,7 @@
 # AI Personal Assistant
 
 The app receives signed Nylas email events, stores typed email passages in PostgreSQL,
-and supports search and cited answers. The local review page also supports spam
+and supports search, cited answers, and structured email results. The local review page also supports spam
 classification and explicitly confirmed actions. Cloud Run deployment is optional.
 
 ## Project structure
@@ -18,6 +18,7 @@ email_agent/
 │   │   ├── models.py                # Typed email events
 │   │   ├── repository.py            # Store and search email passages
 │   │   ├── spam_classifier.py       # Spam classification
+│   │   ├── structured_output.py      # Category, priority, summary, reply flag
 │   │   └── cloud_ingestion.py       # Durable cloud webhook processing
 │   ├── knowledge/
 │   │   ├── models.py                # Search and answer types
@@ -28,7 +29,8 @@ email_agent/
 │   │   └── database.py              # PostgreSQL schema and connection
 │   ├── templates/
 │   │   ├── email_review.html
-│   │   └── email_knowledge.html
+│   │   ├── email_knowledge.html
+│   │   └── email_analyses.html       # Cloud structured results
 │   └── prompts.py                   # Prompts in one place
 ├── scripts/
 │   ├── inbox_import.py              # Manual; never runs on startup
@@ -38,6 +40,7 @@ email_agent/
 │   ├── test_email_review.py
 │   ├── test_inbox_import.py
 │   ├── test_rag.py
+│   ├── test_structured_output.py
 │   └── test_spam_workflow.py
 ├── exercises/                        # Standalone learning examples
 │   ├── fastapi_exercise.py
@@ -72,7 +75,16 @@ The Cloud Run entry point adds password-protected email search, signed Nylas web
 Supabase-compatible storage and durable processing recovery. See
 [the Cloud Run deployment guide](docs/cloud_run_deployment.md)
 for the deployment setup and verification. Local Docker Compose keeps the existing
-two-port review workflow. The cloud service exposes read-only search and answers.
+two-port review workflow. The cloud service exposes read-only search, answers, and structured results.
+
+New, signed `message.created` events from the configured grant and either allowed
+sender are also sent to the OpenAI model for four structured fields: category
+(meeting, task, information, other), priority (low, normal, high), a short summary,
+and whether a reply is needed. Results are saved in the `email_analyses` table and
+shown at `/analyses`, linked from `/knowledge`. The page uses the same password.
+Analysis does not send or change email. It runs for new webhook captures; already
+processed messages are not automatically reprocessed. This is separate from spam
+classification and does not grant access to the whole Inbox.
 
 ## Connect an inbox through Nylas
 
