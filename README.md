@@ -173,10 +173,6 @@ those passages to OpenAI for embeddings. It prints counts without email content 
 can be rerun to resume failed embeddings. It does not change messages in the inbox.
 Unlike automatic webhook indexing, this explicit import includes all Inbox senders.
 
-The [Week 4 reference](https://github.com/lindseypeng/ai-personal-assistant/tree/week-4)
-inspired the RAG design; this implementation searches captured emails rather than apartment listings. The sender testing
-filter and explicit inbox-action approval remain in place.
-
 `docker compose up --build` starts PostgreSQL 17 with pgvector and the two-port app.
 Set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, and `DATABASE_URL` in `.env`
 (see `.env.example`). Compose supplies the container database hostname automatically;
