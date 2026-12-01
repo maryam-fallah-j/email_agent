@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.storage.database import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, EmailAnalysis, EmailChunk, EmailDocument
+from app.storage.database import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, EmailAnalysis, EmailChunk, EmailDocument, SpamAnalysis
 from app.email.models import NylasWebhookEvent
+from app.email.spam_classifier import classify
 from app.email.structured_output import EmailText, analyze
 from app.knowledge.models import SearchRequest, Source
 
@@ -44,6 +45,15 @@ class AnalysisView:
     priority: str
     summary: str
     needs_reply: bool
+
+
+@dataclass(frozen=True)
+class SpamView:
+    email_id: str
+    subject: str | None
+    sender: str
+    category: str
+    confidence: float
 
 
 class EmailRepository:
@@ -110,6 +120,26 @@ class EmailRepository:
             existing.summary = result.summary
             existing.needs_reply = result.needs_reply
 
+    def classify_spam_pending(self, key, client, model):
+        with Session(self.engine, join_transaction_mode="create_savepoint") as db, db.begin():
+            self.lock(db, key)
+            document = db.get(EmailDocument, key)
+            if document is None:
+                raise ValueError("Saved email is missing.")
+            existing = db.get(SpamAnalysis, key)
+            if existing is not None and existing.content_hash == document.content_hash:
+                return
+            email = NylasWebhookEvent.model_validate(document.event).data.object
+            if not any((email.subject, email.body, email.snippet)):
+                return
+            result = classify(email, client, model)
+            if existing is None:
+                existing = SpamAnalysis(document_key=key)
+                db.add(existing)
+            existing.content_hash = document.content_hash
+            existing.category = result.category.value
+            existing.confidence = result.confidence
+
     def list_analyses(self, grant_id: str, senders: list[str], limit: int = 50) -> list[AnalysisView]:
         allowed = [sender.strip().casefold() for sender in senders if sender.strip()]
         if not grant_id or not allowed:
@@ -126,6 +156,23 @@ class EmailRepository:
                                  sender=doc.sender, category=row.category,
                                  priority=row.priority, summary=row.summary,
                                  needs_reply=row.needs_reply)
+                    for row, doc in db.execute(statement)]
+
+    def list_spam_analyses(self, grant_id: str, senders: list[str], limit: int = 50) -> list[SpamView]:
+        allowed = [sender.strip().casefold() for sender in senders if sender.strip()]
+        if not grant_id or not allowed:
+            return []
+        statement = (select(SpamAnalysis, EmailDocument)
+                     .join(EmailDocument, EmailDocument.key == SpamAnalysis.document_key)
+                     .where(EmailDocument.grant_id == grant_id,
+                            EmailDocument.sender.in_(allowed),
+                            SpamAnalysis.content_hash == EmailDocument.content_hash)
+                     .order_by(SpamAnalysis.classified_at.desc(), EmailDocument.key)
+                     .limit(limit))
+        with Session(self.engine, join_transaction_mode="create_savepoint") as db:
+            return [SpamView(email_id=doc.email_id, subject=doc.subject,
+                             sender=doc.sender, category=row.category,
+                             confidence=row.confidence)
                     for row, doc in db.execute(statement)]
 
     def search(self, query: SearchRequest, grant_id: str, client) -> list[Source]:

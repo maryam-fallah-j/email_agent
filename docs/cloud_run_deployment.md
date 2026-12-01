@@ -13,6 +13,8 @@ The application keeps your email schema and Week 4 RAG pipeline. No new Python d
 
 The cloud service exposes password-protected `/` and `/knowledge`, with semantic search and grounded answers.
 `/analyses` shows category, priority, summary, and reply need for newly processed allowed emails.
+`/spam` shows the existing spam classifier's label and model confidence for newly
+processed allowed emails. It is read-only and has no delete controls.
 Use any username and the `APP_PASSWORD` from Secret Manager. `/api/search` and `/api/ask` need the same
 password, an Origin matching the service URL, and the `X-CSRF-Token` from the knowledge page.
 `GET /health` reveals only readiness of the running HTTP process; it does not perform a database query.
@@ -21,12 +23,12 @@ password, an Origin matching the service URL, and the `X-CSRF-Token` from the kn
 Only the configured grant and `message.created` events from `EMAIL` or optional
 `SECOND_SENDER_EMAIL` are accepted for indexing.
 Their complete signed JSON is committed to `webhook_inbox` before a 200 response. Background processing
-normalizes, chunks, embeds, analyzes and stores the email, then marks the capture processed. Failures leave the capture
+normalizes, chunks, embeds, runs structured and spam analysis, and stores the email, then marks the capture processed. Failures leave the capture
 pending. Duplicate deliveries share a capture; concurrent processors serialize with a database lock.
 No cloud code writes email captures to the container filesystem. Container restarts therefore do not erase
 accepted events or searchable emails. Retry processing is idempotent and never sends, deletes, or modifies mail.
 
-The cloud service does not expose local classification/deletion routes. Existing action approvals depend on
+The cloud service does not expose local classification/deletion action routes. Existing action approvals depend on
 local in-memory state and remain on the local review server. You can continue to use that server independently.
 Avoid running both webhook receivers for the same inbox; switch the Nylas webhook URL when moving to cloud.
 
@@ -151,14 +153,14 @@ gcloud scheduler jobs create http email-agent-retry --project "$project_id" --lo
   --oauth-token-scope https://www.googleapis.com/auth/cloud-platform
 ```
 
-The job processes up to 100 pending captures per invocation, performs paid embedding and structured analysis calls only for work
+The job processes up to 100 pending captures per invocation, performs paid embedding, structured analysis, and spam classification calls only for work
 still required, and exits unsuccessfully if any attempted capture fails. No periodic news pipeline is added:
 your app receives email events; the scheduled job is only for recovery. Schema initialization performs no
 OpenAI calls. Monitor repeated failures rather than leaving an invalid capture retrying indefinitely.
 
 ## Verify and roll back
 
-Check `/health` returns 200, `/knowledge` and `/analyses` without a password return 401, and unsigned `POST /events`
+Check `/health` returns 200, `/knowledge`, `/analyses`, and `/spam` without a password return 401, and unsigned `POST /events`
 returns 401. Send a fictional test email from the configured sender, inspect the durable capture and chunks
 in Supabase, and ask a question with citations. Restart the service and verify the email is still searchable.
 Try an unsupported question and an empty sender filter. Confirm `/delete/...` returns 404 after authentication.

@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session
 from app.knowledge import service as rag_service
 from app.api import local_review as review_app
 from app.api import local_webhook as webhook_receiver
-from app.storage.database import EMBEDDING_DIMENSIONS, EmailAnalysis, EmailChunk, EmailDocument, initialize_database
+from app.storage.database import EMBEDDING_DIMENSIONS, EmailAnalysis, EmailChunk, EmailDocument, SpamAnalysis, initialize_database
+from app.email.spam_classifier import Classification, EmailCategory
 from app.email.structured_output import EmailClassification
 from app.email.models import NylasWebhookEvent
 from app.email.repository import EmailRepository, create_embedding, passages
@@ -274,6 +275,26 @@ def test_pgvector_structured_results_are_scoped_and_refresh_on_change(postgres):
     assert client.responses.parse.call_count == 2
     with Session(postgres) as db:
         assert db.scalar(select(func.count()).select_from(EmailAnalysis)) == 1
+
+
+def test_pgvector_spam_results_are_scoped_and_refresh_on_change(postgres):
+    repo, client = EmailRepository(postgres), embedding_client()
+    client.responses.parse.return_value = SimpleNamespace(output_parsed=Classification(
+        category=EmailCategory.SPAM, confidence=0.9))
+    key = repo.save(event())
+    repo.classify_spam_pending(key, client, "fake-model")
+    repo.classify_spam_pending(key, client, "fake-model")
+    assert client.responses.parse.call_count == 1
+    rows = repo.list_spam_analyses("fake-grant", ["learner@example.com"])
+    assert len(rows) == 1 and rows[0].category == "spam"
+    assert repo.list_spam_analyses("other-grant", ["learner@example.com"]) == []
+    assert repo.list_spam_analyses("fake-grant", ["other@example.com"]) == []
+    repo.save(event(body="The fictional meeting moved to 16:00."))
+    assert repo.list_spam_analyses("fake-grant", ["learner@example.com"]) == []
+    repo.classify_spam_pending(key, client, "fake-model")
+    assert client.responses.parse.call_count == 2
+    with Session(postgres) as db:
+        assert db.scalar(select(func.count()).select_from(SpamAnalysis)) == 1
 
 
 def test_pgvector_cosine_ranking_filters_scope_and_threshold(postgres):

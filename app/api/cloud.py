@@ -151,6 +151,19 @@ async def analyses():
     return HTMLResponse(templates.get_template("email_analyses.html").render(rows=rows))
 
 
+@app.get("/spam", response_class=HTMLResponse)
+async def spam():
+    try:
+        rows = await run_in_threadpool(
+            EmailRepository(get_engine()).list_spam_analyses,
+            os.getenv("NYLAS_GRANT_ID", ""),
+            [os.getenv("EMAIL", ""), os.getenv("SECOND_SENDER_EMAIL", "")],
+        )
+    except Exception:
+        raise HTTPException(503, "Spam results unavailable. Retry later.") from None
+    return HTMLResponse(templates.get_template("email_spam.html").render(rows=rows))
+
+
 def verify_form_origin(request: Request):
     # Browsers supply Origin on POST; compare with a configured origin if provided,
     # otherwise the HTTPS service origin supplied by Cloud Run's ingress.

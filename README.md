@@ -1,7 +1,7 @@
 # AI Personal Assistant
 
 The app receives signed Nylas email events, stores typed email passages in PostgreSQL,
-and supports search, cited answers, and structured email results. The local review page also supports spam
+and supports search, cited answers, structured email results, and read-only cloud spam results. The local review page also supports spam
 classification and explicitly confirmed actions. Cloud Run deployment is optional.
 
 ## Project structure
@@ -30,7 +30,8 @@ email_agent/
 │   ├── templates/
 │   │   ├── email_review.html
 │   │   ├── email_knowledge.html
-│   │   └── email_analyses.html       # Cloud structured results
+│   │   ├── email_analyses.html       # Cloud structured results
+│   │   └── email_spam.html           # Cloud read-only spam results
 │   └── prompts.py                   # Prompts in one place
 ├── scripts/
 │   ├── inbox_import.py              # Manual; never runs on startup
@@ -76,6 +77,13 @@ Supabase-compatible storage and durable processing recovery. See
 [the Cloud Run deployment guide](docs/cloud_run_deployment.md)
 for the deployment setup and verification. Local Docker Compose keeps the existing
 two-port review workflow. The cloud service exposes read-only search, answers, and structured results.
+
+New allowed emails are also classified as `spam` or `not_spam` by the existing
+spam classifier. The result and model confidence are saved in `spam_analyses` and
+shown on the password-protected `/spam` page. The cloud page has no delete action.
+Only new webhook captures are classified automatically; previous messages are
+not processed again just by deploying this feature. Classification uses OpenAI
+and may incur API charges.
 
 New, signed `message.created` events from the configured grant and either allowed
 sender are also sent to the OpenAI model for four structured fields: category

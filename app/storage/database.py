@@ -4,7 +4,7 @@ import os
 from functools import lru_cache
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, create_engine, func, text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, create_engine, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -49,6 +49,16 @@ class EmailAnalysis(Base):
     summary: Mapped[str] = mapped_column(Text)
     needs_reply: Mapped[bool] = mapped_column(Boolean)
     analyzed_at = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class SpamAnalysis(Base):
+    __tablename__ = "spam_analyses"
+    document_key: Mapped[str] = mapped_column(
+        ForeignKey("email_documents.key", ondelete="CASCADE"), primary_key=True)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    category: Mapped[str] = mapped_column(String(10))
+    confidence: Mapped[float] = mapped_column(Float)
+    classified_at = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
 class EmailChunk(Base):

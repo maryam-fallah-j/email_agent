@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.api import cloud as cloud_app
 from app.email import cloud_ingestion as cloud_ingestion
-from app.storage.database import EmailAnalysis, EmailChunk, WebhookInbox
+from app.storage.database import EmailAnalysis, EmailChunk, SpamAnalysis, WebhookInbox
+from app.email.spam_classifier import Classification, EmailCategory
 from app.email.structured_output import EmailClassification
 from app.knowledge.models import AskResponse
 from tests.test_email_review import request
@@ -57,7 +58,7 @@ def signed(body):
     return {"x-nylas-signature": hmac.new(b"fake-webhook-secret", body, hashlib.sha256).hexdigest()}
 
 
-@pytest.mark.parametrize("path", ["/", "/knowledge", "/analyses", "/api/search", "/delete/fake", "/docs"])
+@pytest.mark.parametrize("path", ["/", "/knowledge", "/analyses", "/spam", "/api/search", "/delete/fake", "/docs"])
 def test_every_non_public_route_requires_password(path):
     status, _, response_headers = send("GET", path)
     assert status == 401
@@ -93,6 +94,19 @@ def test_analyses_page_escapes_saved_summary():
         status, page, response_headers = send("GET", "/analyses", supplied_headers=headers())
     assert status == 200 and "&lt;script&gt;" in page and "<script>" not in page
     assert "&lt;b&gt;fictional&lt;/b&gt;" in page and "Needs reply" in page
+    assert response_headers[b"cache-control"] == b"no-store"
+
+
+def test_spam_page_is_read_only_and_escapes_email_subject():
+    from app.email.repository import SpamView
+    row = SpamView(email_id="fake", subject="<script>bad()</script>",
+                   sender="learner@example.com", category="spam", confidence=0.85)
+    with patch.object(cloud_app, "get_engine", return_value="fake"), patch.object(
+        cloud_app.EmailRepository, "list_spam_analyses", return_value=[row]
+    ):
+        status, page, response_headers = send("GET", "/spam", supplied_headers=headers())
+    assert status == 200 and "&lt;script&gt;" in page and "<script>" not in page
+    assert "Model confidence 85%" in page and "Delete" not in page
     assert response_headers[b"cache-control"] == b"no-store"
 
 
@@ -195,15 +209,20 @@ def test_pgvector_capture_survives_failed_processing_then_retries_once(postgres)
             assert db.get(WebhookInbox, key).payload == raw.decode()
             assert db.get(WebhookInbox, key).processed_at is None
         client.embeddings.create.side_effect = None
-        client.responses.parse.return_value = SimpleNamespace(output_parsed=EmailClassification(
-            category="meeting", priority="normal", summary="Meeting at 14:00.", needs_reply=True))
+        client.responses.parse.side_effect = [
+            SimpleNamespace(output_parsed=EmailClassification(
+                category="meeting", priority="normal", summary="Meeting at 14:00.", needs_reply=True)),
+            SimpleNamespace(output_parsed=Classification(category=EmailCategory.NOT_SPAM,
+                                                          confidence=0.8)),
+        ]
         assert cloud_ingestion.retry_pending() == {"processed": 1, "failed": 0}
         assert cloud_ingestion.process_capture(key) is True
         assert client.embeddings.create.call_count == 2
-        assert client.responses.parse.call_count == 1
+        assert client.responses.parse.call_count == 2
         with Session(postgres) as db:
             assert db.scalar(select(func.count()).select_from(WebhookInbox)) == 1
             assert db.get(WebhookInbox, key).processed_at is not None
             assert db.scalar(select(func.count()).select_from(EmailChunk)) == 1
             assert db.scalar(select(func.count()).select_from(EmailAnalysis)) == 1
+            assert db.scalar(select(func.count()).select_from(SpamAnalysis)) == 1
             assert all(db.scalars(text("SELECT relrowsecurity FROM pg_class WHERE relname IN ('webhook_inbox','email_chunks','email_documents')")))

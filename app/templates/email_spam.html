@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spam results</title>
+  <style>
+    body { max-width: 850px; margin: 40px auto; padding: 0 20px; font: 17px/1.6 system-ui; color: #233044; background: #fafafa; }
+    article { padding: 16px; background: white; border: 1px solid #ddd; margin: 16px 0; }
+    .spam { color: #8b2c23; }
+  </style>
+</head>
+<body>
+  <a href="/knowledge">Back to knowledge</a>
+  <p><a href="/analyses">View structured email results</a></p>
+  <h1>Spam results</h1>
+  <p>New saved emails from your allowed senders are classified as spam or not spam. This page only displays results; it cannot change your inbox.</p>
+  {% for row in rows %}
+    <article>
+      <h2>{{ row.subject or '(no subject)' }}</h2>
+      <p>From {{ row.sender }}</p>
+      <p><strong class="{{ 'spam' if row.category == 'spam' else '' }}">{{ 'Spam' if row.category == 'spam' else 'Not spam' }}</strong>
+         · Model confidence {{ '%.0f'|format(row.confidence * 100) }}%</p>
+    </article>
+  {% else %}
+    <p>No spam results yet. Send a new test email from an allowed sender.</p>
+  {% endfor %}
+  <p>Confidence is the model's estimate, not a guarantee. Review the email yourself before taking any action.</p>
+</body>
+</html>

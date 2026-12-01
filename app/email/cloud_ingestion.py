@@ -45,6 +45,8 @@ def process_capture(key: str) -> bool:
                     repository.embed_pending(document_key, client)
                     repository.analyze_pending(document_key, client,
                                                os.getenv("OPENAI_MODEL") or "gpt-6-astra")
+                    repository.classify_spam_pending(document_key, client,
+                                                     os.getenv("OPENAI_MODEL") or "gpt-6-astra")
             row.processed_at = func.now()
         return True
     except Exception:
