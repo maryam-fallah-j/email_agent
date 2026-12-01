@@ -1,6 +1,6 @@
 # Week 5: deploy the email assistant
 
-Based on the instructor's [Week 5 branch](https://github.com/lindseypeng/ai-personal-assistant/tree/week-5).
+Follows the deployment topic in the instructor's [Week 5 branch](https://github.com/lindseypeng/ai-personal-assistant/tree/week-5).
 The application keeps your email schema and Week 4 RAG pipeline. No new Python dependencies are required.
 
 ## What runs where

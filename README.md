@@ -1,8 +1,51 @@
-# AI Personal Assistant
+# Email Agent
 
-The app receives signed Nylas email events, stores typed email passages in PostgreSQL,
-and supports search, cited answers, structured email results, and read-only cloud spam results. The local review page also supports spam
-classification and explicitly confirmed actions. Cloud Run deployment is optional.
+An AI email assistant that turns new messages into **searchable evidence, structured
+summaries, and spam review results**. I built it with Python and FastAPI, Nylas
+webhooks, OpenAI, PostgreSQL with pgvector, and Docker. The cloud version runs on
+Google Cloud Run with Supabase-hosted PostgreSQL.
+
+The current scope is deliberately small: one connected inbox and up to two exact
+test senders. The cloud pages are read-only. A separate local review workflow
+requires explicit confirmation before deleting an email.
+
+## What it does
+
+- Verifies Nylas webhook signatures, validates email events with Pydantic, and
+  stores accepted events durably before processing them.
+- Extracts each allowed email's category, priority, summary, and reply need;
+  separately labels it `spam` or `not_spam` with a model confidence estimate.
+- Embeds email passages for meaning-based search and answers questions with
+  cited passages from saved emails.
+
+```mermaid
+flowchart LR
+    Inbox[Email inbox] --> Nylas[Nylas webhook]
+    Nylas --> API[FastAPI: signature + sender checks]
+    API --> DB[(Supabase PostgreSQL)]
+    DB --> AI[OpenAI: extraction, spam, embeddings]
+    AI --> DB
+    DB --> Views[Read-only search and results pages]
+```
+
+## Demo
+
+These screenshots are rendered from the app's templates with **fictional email
+data**. They contain no real messages or credentials.
+
+| Structured email result | Spam result |
+| --- | --- |
+| ![Fictional meeting email with category, priority, summary, and reply need](docs/demo-structured.png) | ![Fictional spam email with label and model confidence](docs/demo-spam.png) |
+
+To try the code locally, copy `.env.example` to `.env`, supply your own credentials,
+and run `docker compose up --build`. The setup steps below explain Nylas, local
+review, and optional Cloud Run deployment. Run offline tests with `uv run pytest -q`;
+database integration tests require a separate `TEST_DATABASE_URL`.
+
+This project grew from a seven-week AI engineering exercise. I used the
+[instructor's reference project](https://github.com/lindseypeng/ai-personal-assistant)
+to guide the weekly topics; the app in this repository has its own implementation.
+See [LICENSE](LICENSE) for reuse terms.
 
 ## Project structure
 
@@ -49,7 +92,9 @@ email_agent/
 ├── samples/
 │   └── sample_email.json
 ├── docs/
-│   └── cloud_run_deployment.md
+│   ├── cloud_run_deployment.md
+│   ├── demo-structured.png          # Fictional template screenshot
+│   └── demo-spam.png                # Fictional template screenshot
 ├── requests/
 │   └── events/                      # Local captures; ignored by Git
 ├── .env                             # Local secrets; ignored by Git
@@ -58,6 +103,7 @@ email_agent/
 ├── .gcloudignore
 ├── .gitignore
 ├── AGENTS.md
+├── LICENSE
 ├── README.md
 ├── Dockerfile
 ├── compose.yaml
@@ -127,8 +173,8 @@ those passages to OpenAI for embeddings. It prints counts without email content 
 can be rerun to resume failed embeddings. It does not change messages in the inbox.
 Unlike automatic webhook indexing, this explicit import includes all Inbox senders.
 
-Adapted from the [Week 4 reference](https://github.com/lindseypeng/ai-personal-assistant/tree/week-4)
-to search captured emails rather than apartment listings. The sender testing
+The [Week 4 reference](https://github.com/lindseypeng/ai-personal-assistant/tree/week-4)
+inspired the RAG design; this implementation searches captured emails rather than apartment listings. The sender testing
 filter and explicit inbox-action approval remain in place.
 
 `docker compose up --build` starts PostgreSQL 17 with pgvector and the two-port app.
